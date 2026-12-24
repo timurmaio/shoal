@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.shoal-state.json
+.shoal-watch.json
+.DS_Store

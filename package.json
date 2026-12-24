@@ -1,0 +1,31 @@
+{
+  "name": "shoal",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "server": "bun run server/index.ts",
+    "shoal": "bun run server/cli.ts",
+    "start": "bun --bun run build && bun run server/cli.ts start",
+    "service:install": "bun run server/cli.ts service install",
+    "service:uninstall": "bun run server/cli.ts service uninstall",
+    "service:status": "bun run server/cli.ts service status",
+    "doctor": "bun run server/cli.ts doctor"
+  },
+  "dependencies": {
+    "@solidjs/web": "^2.0.0",
+    "@ui-sdk/core": "latest",
+    "@ui-sdk/solid": "latest",
+    "solid-js": "^2.0.0"
+  },
+  "devDependencies": {
+    "@solidjs/vite-plugin": "latest",
+    "typescript": "^5.8.0",
+    "vite": "latest"
+  }
+}
