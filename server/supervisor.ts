@@ -5,6 +5,7 @@ import os from "node:os"
 import path from "node:path"
 import { promisify } from "node:util"
 import { expandHomeDir, rqbitUrlFromConfig, type ShoalServerConfig } from "./config.ts"
+import { assertDriveMounted, DriveNotMountedError } from "./drives.ts"
 
 const execFileAsync = promisify(execFile)
 
@@ -34,7 +35,23 @@ const STABLE_UPTIME_MS = 30000
 const MAX_LOG_LINES = 200
 const READY_TIMEOUT_MS = 10000
 const READY_POLL_INTERVAL_MS = 200
+const BACKGROUND_READY_POLL_MS = 2000
 const STOP_TIMEOUT_MS = 5000
+
+export interface RqbitSupervisorOptions {
+  discoverBinary?: (explicit?: string) => Promise<string | null>
+  assertDriveMounted?: (targetPath: string) => Promise<void>
+  readyTimeoutMs?: number
+  backoffDelaysMs?: number[]
+  backgroundReadyPollMs?: number
+}
+
+function unrefTimer(timer: ReturnType<typeof setTimeout> | ReturnType<typeof setInterval> | null): void {
+  const handle = timer as unknown as { unref?: () => void } | null
+  if (handle && typeof handle.unref === "function") {
+    handle.unref()
+  }
+}
 
 async function isExecutableFile(filePath: string): Promise<boolean> {
   try {
@@ -148,6 +165,11 @@ function delay(ms: number): Promise<void> {
 
 export class RqbitSupervisor {
   private config: ShoalServerConfig
+  private readonly discoverBinaryFn: (explicit?: string) => Promise<string | null>
+  private readonly assertDriveMountedFn: (targetPath: string) => Promise<void>
+  private readonly readyTimeoutMs: number
+  private readonly backoffDelaysMs: number[]
+  private readonly backgroundReadyPollMs: number
   private state: SupervisorState = "stopped"
   private child: ChildProcess | null = null
   private pid: number | null = null
@@ -161,13 +183,30 @@ export class RqbitSupervisor {
   private backoffIndex = 0
   private backoffTimer: ReturnType<typeof setTimeout> | null = null
   private stableTimer: ReturnType<typeof setTimeout> | null = null
+  private readyPollTimer: ReturnType<typeof setInterval> | null = null
+  private activeReadyAbort: AbortController | null = null
   private generation = 0
+  private lifecycleChain: Promise<unknown> = Promise.resolve()
 
-  constructor(config: ShoalServerConfig) {
+  constructor(config: ShoalServerConfig, options?: RqbitSupervisorOptions) {
     this.config = {
       ...config,
       extraArgs: [...config.extraArgs],
     }
+    this.discoverBinaryFn = options?.discoverBinary ?? discoverRqbitBinary
+    this.assertDriveMountedFn = options?.assertDriveMounted ?? assertDriveMounted
+    this.readyTimeoutMs = options?.readyTimeoutMs ?? READY_TIMEOUT_MS
+    this.backoffDelaysMs =
+      options?.backoffDelaysMs && options.backoffDelaysMs.length > 0
+        ? options.backoffDelaysMs
+        : BACKOFF_DELAYS_MS
+    this.backgroundReadyPollMs = options?.backgroundReadyPollMs ?? BACKGROUND_READY_POLL_MS
+  }
+
+  private enqueueLifecycle<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.lifecycleChain.catch(() => undefined).then(fn)
+    this.lifecycleChain = next
+    return next
   }
 
   getConfig(): ShoalServerConfig {
@@ -230,45 +269,66 @@ export class RqbitSupervisor {
       clearTimeout(this.stableTimer)
       this.stableTimer = null
     }
+    if (this.readyPollTimer) {
+      clearInterval(this.readyPollTimer)
+      this.readyPollTimer = null
+    }
   }
 
   private scheduleRestart(expectedGen: number): void {
     if (this.stopping || this.generation !== expectedGen || !this.config.managedRqbit) return
-    const waitMs = BACKOFF_DELAYS_MS[Math.min(this.backoffIndex, BACKOFF_DELAYS_MS.length - 1)]
-    this.backoffIndex = Math.min(this.backoffIndex + 1, BACKOFF_DELAYS_MS.length - 1)
+    const waitMs = this.backoffDelaysMs[Math.min(this.backoffIndex, this.backoffDelaysMs.length - 1)]
+    this.backoffIndex = Math.min(this.backoffIndex + 1, this.backoffDelaysMs.length - 1)
     this.pushLog(`[supervisor] Scheduling rqbit restart in ${waitMs}ms (attempt #${this.restartCount}).`)
 
     this.backoffTimer = setTimeout(() => {
       this.backoffTimer = null
       if (this.stopping || this.generation !== expectedGen) return
-      void this.start()
+      void this.enqueueLifecycle(async () => {
+        if (this.stopping || this.generation !== expectedGen) return this.getStatus()
+        return this.startInternal()
+      })
     }, waitMs)
+    unrefTimer(this.backoffTimer)
+  }
+
+  private async probeReadyOnce(rqbitUrl: string): Promise<boolean> {
+    const probeUrl = `${rqbitUrl}/torrents`
+    const controller = new AbortController()
+    this.activeReadyAbort = controller
+    const timer = setTimeout(() => controller.abort(), 1500)
+    unrefTimer(timer)
+    try {
+      const response = await fetch(probeUrl, {
+        signal: controller.signal,
+        headers: { Connection: "close" },
+      })
+      await response.body?.cancel().catch(() => {})
+      return response.ok
+    } catch {
+      return false
+    } finally {
+      clearTimeout(timer)
+      if (this.activeReadyAbort === controller) {
+        this.activeReadyAbort = null
+      }
+    }
   }
 
   private async waitForReady(rqbitUrl: string, child: ChildProcess, expectedGen: number): Promise<boolean> {
-    const deadline = Date.now() + READY_TIMEOUT_MS
-    const probeUrl = `${rqbitUrl}/torrents`
+    const deadline = Date.now() + this.readyTimeoutMs
 
     while (Date.now() < deadline) {
       if (this.stopping || this.generation !== expectedGen || this.child !== child) {
         return false
       }
 
-      try {
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 1500)
-        try {
-          const response = await fetch(probeUrl, {
-            signal: controller.signal,
-            headers: { Connection: "close" },
-          })
-          await response.body?.cancel().catch(() => {})
-          if (response.ok) return true
-        } finally {
-          clearTimeout(timer)
-        }
-      } catch {
-        // Server not ready yet; keep polling until deadline.
+      if (await this.probeReadyOnce(rqbitUrl)) {
+        return true
+      }
+
+      if (this.stopping || this.generation !== expectedGen || this.child !== child) {
+        return false
       }
 
       await delay(READY_POLL_INTERVAL_MS)
@@ -277,7 +337,51 @@ export class RqbitSupervisor {
     return false
   }
 
-  async start(): Promise<SupervisorStatus> {
+  private startBackgroundReadyPoll(rqbitUrl: string, child: ChildProcess, expectedGen: number): void {
+    if (this.readyPollTimer) {
+      clearInterval(this.readyPollTimer)
+      this.readyPollTimer = null
+    }
+    let probing = false
+    const timer = setInterval(() => {
+      if (this.stopping || this.generation !== expectedGen || this.child !== child || this.state !== "error") {
+        clearInterval(timer)
+        if (this.readyPollTimer === timer) this.readyPollTimer = null
+        return
+      }
+      if (probing) return
+      probing = true
+      void this.probeReadyOnce(rqbitUrl)
+        .then((ready) => {
+          if (!ready) return
+          if (this.stopping || this.generation !== expectedGen || this.child !== child) return
+          clearInterval(timer)
+          if (this.readyPollTimer === timer) this.readyPollTimer = null
+          this.state = "running"
+          this.lastError = null
+          this.pushLog(`[supervisor] rqbit became ready at ${rqbitUrl}.`)
+          this.stableTimer = setTimeout(() => {
+            this.backoffIndex = 0
+            this.stableTimer = null
+          }, STABLE_UPTIME_MS)
+          unrefTimer(this.stableTimer)
+        })
+        .finally(() => {
+          probing = false
+        })
+    }, this.backgroundReadyPollMs)
+    unrefTimer(timer)
+    this.readyPollTimer = timer
+  }
+
+  start(): Promise<SupervisorStatus> {
+    return this.enqueueLifecycle(() => this.startInternal())
+  }
+
+  private async startInternal(): Promise<SupervisorStatus> {
+    if (this.child) {
+      await this.stopInternal()
+    }
     this.clearTimers()
     this.stopping = false
     const currentGen = ++this.generation
@@ -290,7 +394,7 @@ export class RqbitSupervisor {
       return this.getStatus()
     }
 
-    const binaryPath = await discoverRqbitBinary(this.config.rqbitBin)
+    const binaryPath = await this.discoverBinaryFn(this.config.rqbitBin)
     if (this.stopping || this.generation !== currentGen) return this.getStatus()
 
     if (!binaryPath) {
@@ -307,8 +411,26 @@ export class RqbitSupervisor {
 
     this.binaryPath = binaryPath
 
-    const downloadDir = path.resolve(this.config.downloadDir)
+    const downloadDir = path.resolve(expandHomeDir(this.config.downloadDir))
     const sessionDir = path.join(this.config.dataDir, "rqbit-session")
+    try {
+      await this.assertDriveMountedFn(downloadDir)
+    } catch (err) {
+      if (err instanceof DriveNotMountedError) {
+        this.state = "error"
+        this.lastError = err.message
+        this.pushLog(`[supervisor] ${this.lastError}`)
+        this.scheduleRestart(currentGen)
+        return this.getStatus()
+      }
+      this.state = "error"
+      this.lastError = `Failed to verify download drive: ${err instanceof Error ? err.message : String(err)}`
+      this.pushLog(`[supervisor] ${this.lastError}`)
+      return this.getStatus()
+    }
+
+    if (this.stopping || this.generation !== currentGen) return this.getStatus()
+
     try {
       await fs.mkdir(downloadDir, { recursive: true })
       await fs.mkdir(sessionDir, { recursive: true })
@@ -368,6 +490,10 @@ export class RqbitSupervisor {
         clearTimeout(this.stableTimer)
         this.stableTimer = null
       }
+      if (this.readyPollTimer) {
+        clearInterval(this.readyPollTimer)
+        this.readyPollTimer = null
+      }
 
       if (this.stopping || this.generation !== currentGen) {
         this.state = "stopped"
@@ -396,19 +522,30 @@ export class RqbitSupervisor {
         this.backoffIndex = 0
         this.stableTimer = null
       }, STABLE_UPTIME_MS)
+      unrefTimer(this.stableTimer)
     } else {
       this.state = "error"
-      this.lastError = `Timed out waiting for rqbit HTTP API at ${rqbitUrl} after ${READY_TIMEOUT_MS / 1000}s.`
+      this.lastError = `Timed out waiting for rqbit HTTP API at ${rqbitUrl} after ${this.readyTimeoutMs / 1000}s.`
       this.pushLog(`[supervisor] ${this.lastError}`)
+      this.startBackgroundReadyPoll(rqbitUrl, child, currentGen)
     }
 
     return this.getStatus()
   }
 
-  async stop(): Promise<void> {
+  stop(): Promise<void> {
     this.stopping = true
     this.generation += 1
     this.clearTimers()
+    this.activeReadyAbort?.abort()
+    return this.enqueueLifecycle(() => this.stopInternal())
+  }
+
+  private async stopInternal(): Promise<void> {
+    this.stopping = true
+    this.generation += 1
+    this.clearTimers()
+    this.activeReadyAbort?.abort()
 
     const child = this.child
     if (!child) {
@@ -459,15 +596,20 @@ export class RqbitSupervisor {
     this.state = "stopped"
   }
 
-  async restart(nextConfig?: ShoalServerConfig): Promise<SupervisorStatus> {
-    await this.stop()
-    if (nextConfig) {
-      this.config = {
-        ...nextConfig,
-        extraArgs: [...nextConfig.extraArgs],
+  restart(nextConfig?: ShoalServerConfig): Promise<SupervisorStatus> {
+    this.generation += 1
+    this.clearTimers()
+    this.activeReadyAbort?.abort()
+    return this.enqueueLifecycle(async () => {
+      await this.stopInternal()
+      if (nextConfig) {
+        this.config = {
+          ...nextConfig,
+          extraArgs: [...nextConfig.extraArgs],
+        }
       }
-    }
-    this.backoffIndex = 0
-    return this.start()
+      this.backoffIndex = 0
+      return this.startInternal()
+    })
   }
 }

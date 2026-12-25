@@ -46,13 +46,51 @@ function escapeXml(value: string): string {
     .replaceAll("'", "&apos;")
 }
 
-function mergeLaunchPath(existingPath?: string): string {
+export async function resolveStableBunPath(execPath: string = process.execPath): Promise<string> {
+  const home = os.homedir()
+  const candidates = [
+    "/opt/homebrew/bin/bun",
+    path.join(home, ".bun", "bin", "bun"),
+    "/usr/local/bin/bun",
+  ]
+
+  let currentReal: string | null = null
+  try {
+    currentReal = await fs.realpath(execPath)
+  } catch {
+    return execPath
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const candidateReal = await fs.realpath(candidate)
+      if (candidateReal === currentReal) {
+        return candidate
+      }
+    } catch {
+      // Candidate not present or unreadable.
+    }
+  }
+
+  return execPath
+}
+
+function mergeLaunchPath(existingPath?: string, bunPath?: string): string {
   const seen = new Set<string>()
   const merged: string[] = []
   const parts = existingPath ? existingPath.split(":").filter(Boolean) : []
+  const home = os.homedir()
+  const extraEntries = [
+    path.join(home, ".bun", "bin"),
+    path.join(home, ".shoal", "bin"),
+    path.join(home, ".cargo", "bin"),
+  ]
+  if (bunPath && (bunPath.includes("/") || bunPath.includes(path.sep))) {
+    extraEntries.push(path.dirname(bunPath))
+  }
 
-  for (const entry of [...parts, ...DEFAULT_PATH_ENTRIES]) {
-    if (seen.has(entry)) continue
+  for (const entry of [...parts, ...DEFAULT_PATH_ENTRIES, ...extraEntries]) {
+    if (!entry || seen.has(entry)) continue
     seen.add(entry)
     merged.push(entry)
   }
@@ -66,7 +104,7 @@ export function generateLaunchAgentPlist(opts: LaunchAgentOptions): string {
 
   const env: Record<string, string> = {
     ...(opts.env ?? {}),
-    PATH: mergeLaunchPath(opts.env?.PATH),
+    PATH: mergeLaunchPath(opts.env?.PATH, opts.programArgs[0]),
   }
 
   const programArgsXml = opts.programArgs
@@ -138,7 +176,20 @@ export async function installLaunchAgent(opts: LaunchAgentOptions): Promise<{
     // Ignore if service was not previously loaded.
   }
 
-  await execFileAsync("launchctl", ["bootstrap", domain, plistPath])
+  const maxAttempts = 3
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      await execFileAsync("launchctl", ["bootstrap", domain, plistPath])
+      break
+    } catch (err) {
+      const code = (err as { code?: number | string } | undefined)?.code
+      const isTransient = code === 5 || code === "5"
+      if (!isTransient || attempt === maxAttempts) {
+        throw err
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    }
+  }
 
   return {
     label: LAUNCH_AGENT_LABEL,

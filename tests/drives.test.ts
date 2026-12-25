@@ -21,24 +21,22 @@ function makeStat(dev: number, isDir = true): DriveStatResult {
 }
 
 describe("extractExternalMountRoot", () => {
-  test("detects macOS /Volumes/<Name> roots and nested paths", () => {
+  test("detects macOS /Volumes/<Name> roots case-insensitively and nested paths", () => {
     expect(extractExternalMountRoot("/Volumes/WD_BLACK", "darwin")).toEqual({
       mountRoot: "/Volumes/WD_BLACK",
       driveName: "WD_BLACK",
     })
-    expect(extractExternalMountRoot("/Volumes/WD_BLACK/Downloads/Movies", "darwin")).toEqual({
+    expect(extractExternalMountRoot("/volumes/WD_BLACK/Downloads/Movies", "darwin")).toEqual({
       mountRoot: "/Volumes/WD_BLACK",
       driveName: "WD_BLACK",
     })
-    expect(extractExternalMountRoot("/Volumes/WD_BLACK/", "darwin")).toEqual({
+    expect(extractExternalMountRoot("/VOLUMES/WD_BLACK/", "darwin")).toEqual({
       mountRoot: "/Volumes/WD_BLACK",
       driveName: "WD_BLACK",
     })
   })
 
   test("ignores macOS system pseudo-volumes and internal paths", () => {
-    expect(extractExternalMountRoot("/Volumes/Macintosh HD", "darwin")).toBeNull()
-    expect(extractExternalMountRoot("/Volumes/Macintosh HD/Users/timur", "darwin")).toBeNull()
     expect(extractExternalMountRoot("/Volumes/Recovery", "darwin")).toBeNull()
     expect(extractExternalMountRoot("/Volumes/Preboot", "darwin")).toBeNull()
     expect(extractExternalMountRoot("/Volumes/VM", "darwin")).toBeNull()
@@ -163,6 +161,63 @@ describe("checkMountAvailability", () => {
       driveName: null,
     })
     expect(calls).toBe(0)
+  })
+
+  test("detects macOS boot disk via realpath === '/' instead of hardcoding Macintosh HD", async () => {
+    let statCalls = 0
+    const res = await checkMountAvailability("/Volumes/MacMini SSD/Users/timur/Downloads", {
+      platform: "darwin",
+      realpathFn: async (p) => (p === "/Volumes/MacMini SSD" ? "/" : p),
+      statFn: async () => {
+        statCalls += 1
+        return makeStat(100)
+      },
+    })
+    expect(res).toEqual({
+      mounted: true,
+      mountRoot: null,
+      driveName: null,
+    })
+    expect(statCalls).toBe(0)
+  })
+
+  test("checks case-insensitive /volumes paths on darwin", async () => {
+    const statFn: DriveStatFn = async (targetPath) => {
+      if (targetPath === "/Volumes") return makeStat(100)
+      throw Object.assign(new Error("ENOENT"), { code: "ENOENT" })
+    }
+
+    const res = await checkMountAvailability("/volumes/WD_BLACK/Movies", {
+      platform: "darwin",
+      statFn,
+    })
+    expect(res).toEqual({
+      mounted: false,
+      mountRoot: "/Volumes/WD_BLACK",
+      driveName: "WD_BLACK",
+    })
+  })
+
+  test("follows symlinks along path prefixes pointing into an unmounted /Volumes drive", async () => {
+    const readlinkFn = async (p: string) => {
+      if (p === "/Users/timur/Movies") return "/Volumes/WD_BLACK/Movies"
+      throw Object.assign(new Error("EINVAL"), { code: "EINVAL" })
+    }
+    const statFn: DriveStatFn = async (targetPath) => {
+      if (targetPath === "/Volumes") return makeStat(100)
+      throw Object.assign(new Error("ENOENT"), { code: "ENOENT" })
+    }
+
+    const res = await checkMountAvailability("/Users/timur/Movies/SciFi/Dune", {
+      platform: "darwin",
+      readlinkFn,
+      statFn,
+    })
+    expect(res).toEqual({
+      mounted: false,
+      mountRoot: "/Volumes/WD_BLACK",
+      driveName: "WD_BLACK",
+    })
   })
 })
 
@@ -303,7 +358,7 @@ function invokeMiddleware(method: string, url: string, body?: unknown) {
   const req = Readable.from(payload ? [Buffer.from(payload)] : []) as unknown as IncomingMessage
   req.method = method
   req.url = url
-  req.headers = {}
+  req.headers = body !== undefined ? { "content-type": "application/json" } : {}
 
   let statusCode = 200
   let rawBody = ""

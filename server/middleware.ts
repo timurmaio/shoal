@@ -5,14 +5,28 @@ import os from "node:os"
 import path from "node:path"
 import type { ShoalAutomationEngine } from "./automation.ts"
 import {
+  expandHomeDir,
   listNetworkInterfaces,
   rqbitUrlFromConfig,
   saveServerConfig,
+  UI_EDITABLE_ENGINE_CONFIG_KEYS,
   validateServerConfigPatch,
 } from "./config.ts"
 import { assertDriveMounted, checkMountAvailability, DriveNotMountedError } from "./drives.ts"
 import { getLaunchAgentStatus } from "./service.ts"
 import type { RqbitSupervisor } from "./supervisor.ts"
+
+const MAX_JSON_BODY_BYTES = 2 * 1024 * 1024 // 2 MiB
+const MAX_RQBIT_BODY_BYTES = 64 * 1024 * 1024 // 64 MiB
+
+class HttpError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = "HttpError"
+    this.status = status
+  }
+}
 
 export interface ShoalRuntimeContext {
   dataDir?: string
@@ -44,7 +58,11 @@ export function setShoalRuntimeContext(ctx: ShoalRuntimeContext): void {
   runtimeCtx = { ...ctx }
   const nextWatchPath = getWatchFilePath()
   if (prevWatchPath !== nextWatchPath) {
-    watchReady = loadWatchState()
+    stopWatchFolder()
+    watchConfig = { ...DEFAULT_WATCH_CONFIG }
+    recentImports = []
+    failedRetireKeys.clear()
+    watchReady = null
   }
 }
 
@@ -61,11 +79,25 @@ export async function readShoalState(): Promise<Record<string, unknown> | null> 
   }
 }
 
-async function writeFileAtomic(filePath: string, content: string | Buffer): Promise<void> {
+async function writeFileAtomic(
+  filePath: string,
+  content: string | Buffer,
+  options?: { mode?: number }
+): Promise<void> {
   await fs.mkdir(path.dirname(filePath), { recursive: true })
   const tmpPath = `${filePath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
-  await fs.writeFile(tmpPath, content)
-  await fs.rename(tmpPath, filePath)
+  try {
+    if (options?.mode !== undefined) {
+      await fs.writeFile(tmpPath, content, { mode: options.mode })
+      await fs.chmod(tmpPath, options.mode).catch(() => {})
+    } else {
+      await fs.writeFile(tmpPath, content)
+    }
+    await fs.rename(tmpPath, filePath)
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => {})
+    throw err
+  }
 }
 
 let stateWriteChain: Promise<void> = Promise.resolve()
@@ -82,27 +114,155 @@ export async function writeShoalState(state: Record<string, unknown>): Promise<v
   await enqueueStateWrite(`${JSON.stringify(state, null, 2)}\n`)
 }
 
-const inFlightMoves = new Map<string, Promise<Awaited<ReturnType<typeof executeMoveTorrent>>>>()
+export async function updateShoalState(
+  mutator: (current: Record<string, unknown>) => Record<string, unknown> | null
+): Promise<Record<string, unknown> | null> {
+  const run = stateWriteChain
+    .catch(() => {})
+    .then(async () => {
+      const current = (await readShoalState()) ?? {}
+      const next = mutator(current)
+      if (next === null) return null
+      await writeFileAtomic(getStateFilePath(), `${JSON.stringify(next, null, 2)}\n`)
+      return next
+    })
+  stateWriteChain = run.then(
+    () => undefined,
+    () => undefined
+  )
+  return run
+}
+
+interface InFlightMoveEntry {
+  targetFolder: string
+  keys: Set<string>
+  promise: Promise<Awaited<ReturnType<typeof executeMoveTorrent>>>
+}
+
+const inFlightMoves = new Map<string, InFlightMoveEntry>()
+const activeProxyControllers = new Set<AbortController>()
+
+export function abortActiveProxyRequests(): void {
+  for (const controller of activeProxyControllers) {
+    controller.abort()
+  }
+  activeProxyControllers.clear()
+}
 
 interface MoveRequestBody {
   rqbitUrl?: string
   authHeader?: string
   torrentId: number
-  infoHash: string
+  infoHash?: string
   targetFolder: string
   resumeAfterMove?: boolean
+  allowMagnetFallback?: boolean
 }
 
-function normalizeBaseUrl(raw?: string | null): string {
-  const fallback = getDefaultRqbitUrl()
-  const value = (raw || fallback).trim().replace(/\/+$/, "")
-  return value || fallback
+function isManagedRqbit(): boolean {
+  return Boolean(runtimeCtx.supervisor?.getConfig().managedRqbit)
 }
 
-async function readBodyBuffer(req: IncomingMessage): Promise<Buffer> {
+function validateHttpUrl(raw: string, fieldName = "rqbitUrl"): URL {
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch {
+    throw new HttpError(400, `${fieldName} must be a valid http:// or https:// URL`)
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new HttpError(400, `${fieldName} must use http:// or https://`)
+  }
+  return parsed
+}
+
+function resolveRqbitBaseUrl(raw?: string | null): string {
+  const fallback = getDefaultRqbitUrl().trim().replace(/\/+$/, "")
+  if (isManagedRqbit()) {
+    validateHttpUrl(fallback, "defaultRqbitUrl")
+    return fallback
+  }
+  const candidate = (raw || "").trim().replace(/\/+$/, "") || fallback
+  validateHttpUrl(candidate, "rqbitUrl")
+  return candidate
+}
+
+function buildUpstreamUrl(rqbitBase: string, upstreamPath: string): string {
+  const base = validateHttpUrl(rqbitBase, "rqbitUrl")
+  let target: URL
+  try {
+    target = new URL(upstreamPath, base)
+  } catch {
+    throw new HttpError(400, "Invalid upstream request path")
+  }
+  if (target.origin !== base.origin) {
+    throw new HttpError(400, "Upstream request path attempted to change origin")
+  }
+  return target.toString()
+}
+
+function normalizeHostname(hostname: string): string {
+  const lower = hostname.toLowerCase()
+  if (lower === "localhost" || lower === "127.0.0.1") return "127.0.0.1"
+  return lower
+}
+
+function assertSameOriginCsrf(req: IncomingMessage): void {
+  const method = (req.method || "GET").toUpperCase()
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return
+
+  const originHeader = req.headers.origin
+  if (!originHeader || typeof originHeader !== "string") return
+
+  let originUrl: URL
+  try {
+    originUrl = new URL(originHeader)
+  } catch {
+    throw new HttpError(403, "Cross-origin request rejected")
+  }
+
+  const hostHeader = req.headers.host
+  if (!hostHeader || typeof hostHeader !== "string") {
+    throw new HttpError(403, "Cross-origin request rejected")
+  }
+
+  let hostUrl: URL
+  try {
+    hostUrl = new URL(`http://${hostHeader}`)
+  } catch {
+    throw new HttpError(403, "Cross-origin request rejected")
+  }
+
+  if (normalizeHostname(originUrl.hostname) !== normalizeHostname(hostUrl.hostname)) {
+    throw new HttpError(403, "Cross-origin request rejected")
+  }
+}
+
+function assertJsonContentType(req: IncomingMessage): void {
+  const contentType = req.headers["content-type"]
+  if (typeof contentType !== "string" || !contentType.toLowerCase().includes("application/json")) {
+    throw new HttpError(415, "Content-Type must be application/json")
+  }
+}
+
+async function readBodyBuffer(req: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  const contentLengthHeader = req.headers["content-length"]
+  if (typeof contentLengthHeader === "string" && contentLengthHeader.trim()) {
+    const declared = Number(contentLengthHeader)
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      throw new HttpError(413, `Payload exceeds maximum size of ${maxBytes} bytes`)
+    }
+  }
+
   const chunks: Buffer[] = []
+  let totalBytes = 0
   for await (const chunk of req) {
-    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk)
+    const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk
+    totalBytes += buf.length
+    if (totalBytes > maxBytes) {
+      throw new HttpError(413, `Payload exceeds maximum size of ${maxBytes} bytes`)
+    }
+    chunks.push(buf)
   }
   return Buffer.concat(chunks)
 }
@@ -111,6 +271,82 @@ function sendJson(res: ServerResponse, status: number, payload: unknown) {
   res.statusCode = status
   res.setHeader("Content-Type", "application/json; charset=utf-8")
   res.end(JSON.stringify(payload))
+}
+
+async function safeRealpath(targetPath: string): Promise<string> {
+  const resolved = path.resolve(expandHomeDir(targetPath))
+  try {
+    return await fs.realpath(resolved)
+  } catch {
+    // Walk up to the nearest existing ancestor so symlinked prefixes are resolved
+    // even when the leaf directory does not exist yet.
+    const trailing: string[] = []
+    let current = resolved
+    for (let i = 0; i < 64; i++) {
+      const parent = path.dirname(current)
+      if (parent === current) return resolved
+      trailing.unshift(path.basename(current))
+      current = parent
+      try {
+        const realAncestor = await fs.realpath(current)
+        return path.join(realAncestor, ...trailing)
+      } catch {
+        // Keep walking up.
+      }
+    }
+    return resolved
+  }
+}
+
+function isSameOrSubpath(candidate: string, root: string): boolean {
+  const normCandidate =
+    process.platform === "darwin" ? path.resolve(candidate).toLowerCase() : path.resolve(candidate)
+  const normRoot =
+    process.platform === "darwin" ? path.resolve(root).toLowerCase() : path.resolve(root)
+  if (normCandidate === normRoot) return true
+  const prefix = normRoot.endsWith(path.sep) ? normRoot : normRoot + path.sep
+  return normCandidate.startsWith(prefix)
+}
+
+function getSensitivePaths(): string[] {
+  const home = os.homedir()
+  return [
+    path.join(home, ".ssh"),
+    path.join(home, "Library", "LaunchAgents"),
+    path.join(home, "Library", "LaunchDaemons"),
+    "/System",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/etc",
+    "/private/etc",
+  ]
+}
+
+async function assertSafeFilesystemPath(targetPath: string): Promise<void> {
+  assertNoNullByte(targetPath)
+  const resolved = path.resolve(expandHomeDir(targetPath))
+  const real = await safeRealpath(resolved)
+  const sensitiveRoots = getSensitivePaths()
+  for (const sensitive of sensitiveRoots) {
+    if (isSameOrSubpath(resolved, sensitive) || isSameOrSubpath(real, sensitive)) {
+      throw new HttpError(403, "Access to sensitive system path is not allowed")
+    }
+  }
+}
+
+async function assertNotMountRootParent(parentPath: string): Promise<void> {
+  const resolved = path.resolve(expandHomeDir(parentPath))
+  const real = await safeRealpath(resolved)
+  const mountRoots = ["/Volumes", "/mnt", "/media"]
+  for (const mountRoot of mountRoots) {
+    const normRes = process.platform === "darwin" ? resolved.toLowerCase() : resolved
+    const normReal = process.platform === "darwin" ? real.toLowerCase() : real
+    const normMount = process.platform === "darwin" ? mountRoot.toLowerCase() : mountRoot
+    if (normRes === normMount || normReal === normMount) {
+      throw new HttpError(400, `Cannot create folders directly inside mount root ${mountRoot}`)
+    }
+  }
 }
 
 async function moveEntrySafely(src: string, dest: string) {
@@ -127,26 +363,145 @@ async function moveEntrySafely(src: string, dest: string) {
 }
 
 export async function handleMoveTorrent(body: MoveRequestBody) {
-  const key = (body.infoHash || String(body.torrentId)).toLowerCase()
-  const existing = inFlightMoves.get(key)
-  if (existing) return existing
+  const targetFolder = path.resolve(expandHomeDir(body.targetFolder.trim()))
+  const idKey = `id:${body.torrentId}`
+  const initialHash =
+    typeof body.infoHash === "string" && body.infoHash.trim()
+      ? body.infoHash.trim().toLowerCase()
+      : null
+  const hashKey = initialHash ? `hash:${initialHash}` : null
 
-  const task = executeMoveTorrent(body).finally(() => {
-    inFlightMoves.delete(key)
+  const existingById = inFlightMoves.get(idKey)
+  const existingByHash = hashKey ? inFlightMoves.get(hashKey) : undefined
+  const existing = existingById ?? existingByHash
+  if (existing) {
+    if (existing.targetFolder !== targetFolder) {
+      throw new HttpError(409, "A move for this torrent to a different target folder is already in progress")
+    }
+    return existing.promise
+  }
+
+  const keys = new Set<string>([idKey])
+  if (hashKey) keys.add(hashKey)
+
+  let entry!: InFlightMoveEntry
+  const promise = executeMoveTorrent(body, (resolvedHash) => {
+    const resolvedKey = `hash:${resolvedHash.toLowerCase()}`
+    if (keys.has(resolvedKey)) return null
+    const conflict = inFlightMoves.get(resolvedKey)
+    if (conflict && conflict !== entry) {
+      if (conflict.targetFolder !== targetFolder) {
+        throw new HttpError(409, "A move for this torrent to a different target folder is already in progress")
+      }
+      return conflict.promise
+    }
+    keys.add(resolvedKey)
+    inFlightMoves.set(resolvedKey, entry)
+    return null
+  }).finally(() => {
+    for (const key of keys) {
+      if (inFlightMoves.get(key) === entry) {
+        inFlightMoves.delete(key)
+      }
+    }
   })
-  inFlightMoves.set(key, task)
-  return task
+
+  entry = { targetFolder, keys, promise }
+  for (const key of keys) {
+    inFlightMoves.set(key, entry)
+  }
+  return promise
 }
 
-async function executeMoveTorrent(body: MoveRequestBody) {
-  const rqbitBase = normalizeBaseUrl(body.rqbitUrl)
-  const targetFolder = path.resolve(body.targetFolder.trim())
+async function pauseAndWaitForTorrent(
+  rqbitBase: string,
+  torrentId: number,
+  authHeaders: Record<string, string>
+): Promise<void> {
+  await fetch(buildUpstreamUrl(rqbitBase, `/torrents/${torrentId}/pause`), {
+    method: "POST",
+    headers: authHeaders,
+  }).catch(() => {})
+
+  const deadline = Date.now() + 3000
+  while (Date.now() < deadline) {
+    try {
+      const statsRes = await fetch(buildUpstreamUrl(rqbitBase, `/torrents/${torrentId}/stats/v1`), {
+        headers: authHeaders,
+      })
+      if (statsRes.ok) {
+        const stats = (await statsRes.json()) as { state?: string; initializing_paused?: boolean }
+        if (stats.state === "paused" || stats.initializing_paused) {
+          return
+        }
+      }
+    } catch {
+      // Keep polling until deadline.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150))
+  }
+}
+
+async function readdTorrentToRqbit(options: {
+  rqbitBase: string
+  authHeaders: Record<string, string>
+  targetFolder: string
+  resumeAfterMove?: boolean
+  includedIndices: number[]
+  nonPaddingCount: number
+  torrentBytes: Uint8Array | null
+  infoHash: string
+  name?: string | null
+}): Promise<Response> {
+  const addParams = new URLSearchParams({
+    // Files are already moved into targetFolder; rqbit requires overwrite=true to
+    // re-attach & checksum-verify existing files on disk instead of failing with "file exists".
+    overwrite: "true",
+    output_folder: options.targetFolder,
+  })
+  if (options.resumeAfterMove === false) {
+    addParams.set("paused", "true")
+  }
+  if (options.includedIndices.length > 0 && options.includedIndices.length < options.nonPaddingCount) {
+    addParams.set("only_files", options.includedIndices.join(","))
+  }
+
+  if (options.torrentBytes && options.torrentBytes.byteLength > 0) {
+    return fetch(buildUpstreamUrl(options.rqbitBase, `/torrents?${addParams.toString()}`), {
+      method: "POST",
+      headers: {
+        ...options.authHeaders,
+        "Content-Type": "application/x-bittorrent",
+      },
+      body: options.torrentBytes,
+    })
+  }
+
+  const dn = options.name ? `&dn=${encodeURIComponent(options.name)}` : ""
+  const magnet = `magnet:?xt=urn:btih:${options.infoHash}${dn}`
+  addParams.set("is_url", "true")
+  return fetch(buildUpstreamUrl(options.rqbitBase, `/torrents?${addParams.toString()}`), {
+    method: "POST",
+    headers: options.authHeaders,
+    body: magnet,
+  })
+}
+
+async function executeMoveTorrent(
+  body: MoveRequestBody,
+  registerResolvedHash?: (
+    hash: string
+  ) => Promise<Awaited<ReturnType<typeof executeMoveTorrent>>> | null
+) {
+  const rqbitBase = resolveRqbitBaseUrl(body.rqbitUrl)
+  const targetFolder = path.resolve(expandHomeDir(body.targetFolder.trim()))
+  await assertSafeFilesystemPath(targetFolder)
   await assertDriveMounted(targetFolder)
   const authHeaders: Record<string, string> = body.authHeader
     ? { Authorization: body.authHeader }
     : {}
 
-  const detailsRes = await fetch(`${rqbitBase}/torrents/${body.torrentId}`, {
+  const detailsRes = await fetch(buildUpstreamUrl(rqbitBase, `/torrents/${body.torrentId}`), {
     headers: authHeaders,
   })
   if (!detailsRes.ok) {
@@ -159,8 +514,18 @@ async function executeMoveTorrent(body: MoveRequestBody) {
     files?: Array<{ name: string; components?: string[]; included?: boolean; attributes?: { padding?: boolean } }>
   }
 
+  const resolvedHash = (details.info_hash || body.infoHash || String(body.torrentId)).trim().toLowerCase()
+  if (details.info_hash && registerResolvedHash) {
+    const coalesced = registerResolvedHash(details.info_hash)
+    if (coalesced) return coalesced
+  }
+
   const sourceFolder = path.resolve(details.output_folder)
-  if (sourceFolder === targetFolder) {
+  const [realSource, realTarget] = await Promise.all([
+    safeRealpath(sourceFolder),
+    safeRealpath(targetFolder),
+  ])
+  if (realSource === realTarget) {
     return {
       ok: true,
       movedCount: 0,
@@ -169,19 +534,6 @@ async function executeMoveTorrent(body: MoveRequestBody) {
       newId: body.torrentId,
       preservedMetadata: false,
     }
-  }
-
-  // Fetch original .torrent metadata before forgetting so private trackers & passkeys are preserved.
-  let torrentBytes: Uint8Array | null = null
-  try {
-    const metaRes = await fetch(`${rqbitBase}/torrents/${body.torrentId}/metadata`, {
-      headers: authHeaders,
-    })
-    if (metaRes.ok) {
-      torrentBytes = new Uint8Array(await metaRes.arrayBuffer())
-    }
-  } catch {
-    torrentBytes = null
   }
 
   const topEntries = new Set<string>()
@@ -194,92 +546,244 @@ async function executeMoveTorrent(body: MoveRequestBody) {
     topEntries.add(details.name)
   }
 
+  // Prevent moving a torrent into one of its own source directories.
+  for (const entry of topEntries) {
+    const srcPath = path.join(sourceFolder, entry)
+    const realSrc = await safeRealpath(srcPath)
+    if (isSameOrSubpath(realTarget, realSrc) || isSameOrSubpath(targetFolder, srcPath)) {
+      throw new HttpError(400, "Target folder cannot be inside the torrent's own source directory")
+    }
+  }
+
+  // 1. Re-verify mount immediately before fetching metadata / touching disk.
+  await assertDriveMounted(targetFolder)
+
+  // 2. Fetch original .torrent metadata before forgetting so private trackers & passkeys are preserved.
+  let torrentBytes: Uint8Array | null = null
+  try {
+    const metaRes = await fetch(
+      buildUpstreamUrl(rqbitBase, `/torrents/${body.torrentId}/metadata`),
+      { headers: authHeaders }
+    )
+    if (metaRes.ok) {
+      const bytes = new Uint8Array(await metaRes.arrayBuffer())
+      if (bytes.byteLength > 0) {
+        torrentBytes = bytes
+      }
+    }
+  } catch {
+    torrentBytes = null
+  }
+
+  if (!torrentBytes && body.allowMagnetFallback !== true) {
+    throw new Error(
+      `Could not fetch .torrent metadata for torrent #${body.torrentId}; refusing to forget torrent to preserve private trackers (pass allowMagnetFallback: true to override).`
+    )
+  }
+
+  // 3. Persist .torrent metadata backup before calling forget.
+  const safeBackupName = resolvedHash.replace(/[^a-z0-9_-]/gi, "_")
+  const pendingBackupPath = path.join(getDataDir(), "pending-moves", `${safeBackupName}.torrent`)
+  let wroteBackup = false
+  if (torrentBytes && torrentBytes.byteLength > 0) {
+    await writeFileAtomic(pendingBackupPath, Buffer.from(torrentBytes))
+    wroteBackup = true
+  }
+
+  const cleanupBackup = async () => {
+    if (!wroteBackup) return
+    wroteBackup = false
+    await fs.unlink(pendingBackupPath).catch(() => {})
+  }
+
   const includedIndices = (details.files ?? [])
     .map((f, idx) => (!f.attributes?.padding && f.included ? idx : -1))
     .filter((idx) => idx >= 0)
   const nonPaddingCount = (details.files ?? []).filter((f) => !f.attributes?.padding).length
 
-  await fetch(`${rqbitBase}/torrents/${body.torrentId}/pause`, {
-    method: "POST",
-    headers: authHeaders,
-  }).catch(() => {})
-  await new Promise((resolve) => setTimeout(resolve, 250))
+  // 4. Pause torrent and poll stats until paused (up to 3s, 150ms interval).
+  await pauseAndWaitForTorrent(rqbitBase, body.torrentId, authHeaders)
 
-  const forgetRes = await fetch(`${rqbitBase}/torrents/${body.torrentId}/forget`, {
-    method: "POST",
-    headers: authHeaders,
-  })
-  if (!forgetRes.ok) {
-    throw new Error(`rqbit refused to forget torrent #${body.torrentId} (${forgetRes.status})`)
-  }
-
+  // 5. Inspect device IDs to decide between crash-safe cross-device copy-before-forget
+  //    and same-device atomic rename.
   await fs.mkdir(targetFolder, { recursive: true })
-  let movedCount = 0
+  const [sourceStat, targetStat] = await Promise.all([
+    fs.stat(sourceFolder),
+    fs.stat(targetFolder),
+  ])
+  const isCrossDevice = sourceStat.dev !== targetStat.dev
+
+  const existingEntries: string[] = []
   for (const entry of topEntries) {
     const srcPath = path.join(sourceFolder, entry)
-    const destPath = path.join(targetFolder, entry)
     try {
       await fs.access(srcPath)
-      await moveEntrySafely(srcPath, destPath)
-      movedCount++
+      existingEntries.push(entry)
     } catch (err: unknown) {
       if ((err as { code?: string })?.code !== "ENOENT") {
+        await cleanupBackup()
         throw err
       }
     }
   }
 
-  const addParams = new URLSearchParams({
-    // Files are already moved into targetFolder; rqbit requires overwrite=true to
-    // re-attach & checksum-verify existing files on disk instead of failing with "file exists".
-    overwrite: "true",
-    output_folder: targetFolder,
-  })
-  if (body.resumeAfterMove === false) {
-    addParams.set("paused", "true")
-  }
-  if (includedIndices.length > 0 && includedIndices.length < nonPaddingCount) {
-    addParams.set("only_files", includedIndices.join(","))
-  }
+  let movedCount = 0
 
-  let readdRes: Response
-  if (torrentBytes && torrentBytes.byteLength > 0) {
-    readdRes = await fetch(`${rqbitBase}/torrents?${addParams.toString()}`, {
-      method: "POST",
-      headers: {
-        ...authHeaders,
-        "Content-Type": "application/x-bittorrent",
-      },
-      body: torrentBytes,
-    })
-  } else {
-    const hash = details.info_hash || body.infoHash
-    const dn = details.name ? `&dn=${encodeURIComponent(details.name)}` : ""
-    const magnet = `magnet:?xt=urn:btih:${hash}${dn}`
-    addParams.set("is_url", "true")
-    readdRes = await fetch(`${rqbitBase}/torrents?${addParams.toString()}`, {
+  if (isCrossDevice) {
+    const copiedDests: string[] = []
+    try {
+      for (const entry of existingEntries) {
+        const srcPath = path.join(sourceFolder, entry)
+        const destPath = path.join(targetFolder, entry)
+        await fs.mkdir(path.dirname(destPath), { recursive: true })
+        await fs.cp(srcPath, destPath, { recursive: true, force: true })
+        await fs.stat(destPath)
+        copiedDests.push(destPath)
+        movedCount++
+      }
+    } catch (copyErr) {
+      for (const destPath of copiedDests) {
+        await fs.rm(destPath, { recursive: true, force: true }).catch(() => {})
+      }
+      if (body.resumeAfterMove !== false) {
+        await fetch(buildUpstreamUrl(rqbitBase, `/torrents/${body.torrentId}/start`), {
+          method: "POST",
+          headers: authHeaders,
+        }).catch(() => {})
+      }
+      await cleanupBackup()
+      throw copyErr
+    }
+
+    const forgetRes = await fetch(buildUpstreamUrl(rqbitBase, `/torrents/${body.torrentId}/forget`), {
       method: "POST",
       headers: authHeaders,
-      body: magnet,
     })
+    if (!forgetRes.ok) {
+      for (const destPath of copiedDests) {
+        await fs.rm(destPath, { recursive: true, force: true }).catch(() => {})
+      }
+      if (body.resumeAfterMove !== false) {
+        await fetch(buildUpstreamUrl(rqbitBase, `/torrents/${body.torrentId}/start`), {
+          method: "POST",
+          headers: authHeaders,
+        }).catch(() => {})
+      }
+      await cleanupBackup()
+      throw new Error(`rqbit refused to forget torrent #${body.torrentId} (${forgetRes.status})`)
+    }
+
+    const readdRes = await readdTorrentToRqbit({
+      rqbitBase,
+      authHeaders,
+      targetFolder,
+      resumeAfterMove: body.resumeAfterMove,
+      includedIndices,
+      nonPaddingCount,
+      torrentBytes,
+      infoHash: resolvedHash,
+      name: details.name,
+    })
+
+    if (!readdRes.ok) {
+      const errText = await readdRes.text().catch(() => "")
+      for (const destPath of copiedDests) {
+        await fs.rm(destPath, { recursive: true, force: true }).catch(() => {})
+      }
+      // Attempt to recover torrent at original sourceFolder since source files are still intact.
+      const recoveryRes = await readdTorrentToRqbit({
+        rqbitBase,
+        authHeaders,
+        targetFolder: sourceFolder,
+        resumeAfterMove: body.resumeAfterMove,
+        includedIndices,
+        nonPaddingCount,
+        torrentBytes,
+        infoHash: resolvedHash,
+        name: details.name,
+      }).catch(() => null)
+      if (recoveryRes?.ok) {
+        await cleanupBackup()
+      } else if (wroteBackup) {
+        console.error(
+          `[shoal] Cross-device move failed and recovery failed; metadata backup kept at ${pendingBackupPath}`
+        )
+      }
+      throw new Error(
+        `Copied files to ${targetFolder}, but rqbit failed to re-add torrent (${readdRes.status}): ${errText || readdRes.statusText}`
+      )
+    }
+
+    // Only delete source copies AFTER re-add succeeded.
+    for (const entry of existingEntries) {
+      const srcPath = path.join(sourceFolder, entry)
+      await fs.rm(srcPath, { recursive: true, force: true }).catch((rmErr) => {
+        console.warn(`[shoal] Could not remove source copy after move (${srcPath}):`, rmErr)
+      })
+    }
+    await cleanupBackup()
+
+    const added = (await readdRes.json()) as { id?: number | null }
+    return {
+      ok: true,
+      movedCount,
+      fromFolder: sourceFolder,
+      toFolder: targetFolder,
+      newId: added.id ?? null,
+      preservedMetadata: Boolean(torrentBytes && torrentBytes.byteLength > 0),
+    }
   }
+
+  // Same-device move: forget -> rename -> re-add with overwrite=true.
+  const forgetRes = await fetch(buildUpstreamUrl(rqbitBase, `/torrents/${body.torrentId}/forget`), {
+    method: "POST",
+    headers: authHeaders,
+  })
+  if (!forgetRes.ok) {
+    await cleanupBackup()
+    throw new Error(`rqbit refused to forget torrent #${body.torrentId} (${forgetRes.status})`)
+  }
+
+  for (const entry of existingEntries) {
+    const srcPath = path.join(sourceFolder, entry)
+    const destPath = path.join(targetFolder, entry)
+    await moveEntrySafely(srcPath, destPath)
+    movedCount++
+  }
+
+  const readdRes = await readdTorrentToRqbit({
+    rqbitBase,
+    authHeaders,
+    targetFolder,
+    resumeAfterMove: body.resumeAfterMove,
+    includedIndices,
+    nonPaddingCount,
+    torrentBytes,
+    infoHash: resolvedHash,
+    name: details.name,
+  })
 
   if (!readdRes.ok) {
     const errText = await readdRes.text().catch(() => "")
+    if (wroteBackup) {
+      console.error(
+        `[shoal] Files moved to ${targetFolder} but re-add failed; metadata backup kept at ${pendingBackupPath}`
+      )
+    }
     throw new Error(
-      `Files moved to ${targetFolder}, but rqbit failed to re-add torrent (${readdRes.status}): ${errText || readdRes.statusText}`
+      `Files moved to ${targetFolder}, but rqbit failed to re-add torrent (${readdRes.status}): ${errText || readdRes.statusText}${wroteBackup ? ` (metadata backup preserved at ${pendingBackupPath})` : ""}`
     )
   }
 
-  const added = (await readdRes.json()) as { id?: number | null }
-  const newId = added.id ?? null
+  await cleanupBackup()
 
+  const added = (await readdRes.json()) as { id?: number | null }
   return {
     ok: true,
     movedCount,
     fromFolder: sourceFolder,
     toFolder: targetFolder,
-    newId,
+    newId: added.id ?? null,
     preservedMetadata: Boolean(torrentBytes && torrentBytes.byteLength > 0),
   }
 }
@@ -351,6 +855,21 @@ let recentImports: WatchImportRecord[] = []
 let watchTimer: ReturnType<typeof setInterval> | null = null
 let activeScan: Promise<number> | null = null
 let persistChain: Promise<void> = Promise.resolve()
+let watchReady: Promise<void> | null = null
+let watchGeneration = 0
+const failedRetireKeys = new Set<string>()
+
+export function stopWatchFolder(): void {
+  watchGeneration += 1
+  if (watchTimer) {
+    clearInterval(watchTimer)
+    watchTimer = null
+  }
+}
+
+export function initWatchFolder(): Promise<void> {
+  return ensureWatchReady()
+}
 
 function requestPathname(raw: string): string {
   const query = raw.indexOf("?")
@@ -494,7 +1013,9 @@ async function listQuickPlaces(): Promise<FolderPlace[]> {
         const full = path.join("/Volumes", entry.name)
         try {
           const real = await fs.realpath(full)
-          if (real === "/") continue // Skip Macintosh HD symlink to root
+          if (real === "/") continue // Skip macOS boot volume symlink to root
+          const mount = await checkMountAvailability(full)
+          if (!mount.mounted) continue // Skip stale stub directories inside /Volumes
           const stat = await fs.stat(full)
           if (stat.isDirectory()) {
             drives.push({ name: entry.name, path: full })
@@ -517,6 +1038,8 @@ async function listQuickPlaces(): Promise<FolderPlace[]> {
         for (const entry of entries) {
           if (!entry.name || entry.name.startsWith(".")) continue
           const full = path.join(mountRoot, entry.name)
+          const mount = await checkMountAvailability(full)
+          if (mount.mountRoot && !mount.mounted) continue
           if (await isDirectoryEntry(entry, full)) {
             pushPlace(entry.name, full, "drive")
           }
@@ -553,9 +1076,11 @@ async function listQuickPlaces(): Promise<FolderPlace[]> {
 }
 
 async function listFolders(rawPath?: string | null): Promise<FolderListPayload> {
-  const requested = rawPath?.trim() ? rawPath.trim() : os.homedir()
+  const requested = rawPath?.trim() ? expandHomeDir(rawPath.trim()) : os.homedir()
   assertNoNullByte(requested)
+  await assertSafeFilesystemPath(requested)
   const currentPath = await nearestExistingDirectory(path.resolve(requested))
+  await assertSafeFilesystemPath(currentPath)
   const [disk, entries, places] = await Promise.all([
     readDiskUsage(currentPath),
     fs.readdir(currentPath, { withFileTypes: true }),
@@ -584,7 +1109,11 @@ async function listFolders(rawPath?: string | null): Promise<FolderListPayload> 
 async function createFolder(parentPath: string, name: string): Promise<{ ok: true; path: string }> {
   assertNoNullByte(parentPath)
   const folderName = assertFolderName(name)
-  const parent = path.resolve(parentPath)
+  const parent = path.resolve(expandHomeDir(parentPath))
+  await assertSafeFilesystemPath(parent)
+  await assertNotMountRootParent(parent)
+  const created = path.join(parent, folderName)
+  await assertSafeFilesystemPath(created)
   await assertDriveMounted(parent)
   const parentStat = await fs.stat(parent).catch((err: unknown) => {
     const code = (err as { code?: string }).code
@@ -596,7 +1125,6 @@ async function createFolder(parentPath: string, name: string): Promise<{ ok: tru
   if (!parentStat.isDirectory()) {
     throw new Error("Parent folder does not exist")
   }
-  const created = path.join(parent, folderName)
   try {
     await fs.mkdir(created)
   } catch (err: unknown) {
@@ -635,7 +1163,7 @@ function persistWatchState(): Promise<void> {
   const watchFile = getWatchFilePath()
   const run = persistChain.catch(() => undefined).then(async () => {
     const payload = `${JSON.stringify({ config: watchConfig, recentImports }, null, 2)}\n`
-    await writeFileAtomic(watchFile, payload)
+    await writeFileAtomic(watchFile, payload, { mode: 0o600 })
   })
   persistChain = run
   return run
@@ -681,8 +1209,8 @@ function coerceWatchConfig(input: unknown): WatchFolderConfig | null {
   return config
 }
 
-function parseWatchConfig(input: unknown): WatchFolderConfig {
-  if (!input || typeof input !== "object") {
+function parseWatchConfig(input: unknown, existingAuthHeader?: string): WatchFolderConfig {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new Error("Config must be an object")
   }
   const body = input as Record<string, unknown>
@@ -709,11 +1237,21 @@ function parseWatchConfig(input: unknown): WatchFolderConfig {
   }
   if (body.rqbitUrl !== undefined) {
     if (typeof body.rqbitUrl !== "string") throw new Error("rqbitUrl must be a string")
-    if (body.rqbitUrl.trim()) config.rqbitUrl = body.rqbitUrl.trim()
+    const trimmedUrl = body.rqbitUrl.trim()
+    if (trimmedUrl) {
+      validateHttpUrl(trimmedUrl, "rqbitUrl")
+      config.rqbitUrl = trimmedUrl
+    }
   }
-  if (body.authHeader !== undefined) {
+  if (body.authHeader === undefined) {
+    if (existingAuthHeader) {
+      config.authHeader = existingAuthHeader
+    }
+  } else {
     if (typeof body.authHeader !== "string") throw new Error("authHeader must be a string")
-    if (body.authHeader.trim()) config.authHeader = body.authHeader
+    if (body.authHeader.trim()) {
+      config.authHeader = body.authHeader
+    }
   }
   return config
 }
@@ -739,9 +1277,12 @@ function normalizeImportRecord(input: unknown): WatchImportRecord | null {
   return normalized
 }
 
-async function loadWatchState() {
+async function loadWatchState(expectedGen: number): Promise<void> {
+  const watchPath = getWatchFilePath()
+  let nextConfig: WatchFolderConfig = { ...DEFAULT_WATCH_CONFIG }
+  let nextImports: WatchImportRecord[] = []
   try {
-    const raw = await fs.readFile(getWatchFilePath(), "utf8")
+    const raw = await fs.readFile(watchPath, "utf8")
     const parsed = JSON.parse(raw) as unknown
     let configInput: unknown = parsed
     let importsInput: unknown = []
@@ -751,21 +1292,31 @@ async function loadWatchState() {
       importsInput = wrapped.recentImports
     }
     const loaded = coerceWatchConfig(configInput)
-    if (loaded) watchConfig = loaded
+    if (loaded) nextConfig = loaded
     if (Array.isArray(importsInput)) {
-      recentImports = importsInput
+      nextImports = importsInput
         .map((item) => normalizeImportRecord(item))
         .filter((item): item is WatchImportRecord => item !== null)
         .slice(0, MAX_RECENT_IMPORTS)
     }
   } catch {
-    watchConfig = { ...DEFAULT_WATCH_CONFIG }
-    recentImports = []
+    nextConfig = { ...DEFAULT_WATCH_CONFIG }
+    nextImports = []
   }
+
+  if (expectedGen !== watchGeneration) return
+  watchConfig = nextConfig
+  recentImports = nextImports
   restartWatchTimer()
 }
 
-let watchReady = loadWatchState()
+function ensureWatchReady(): Promise<void> {
+  if (!watchReady) {
+    const gen = watchGeneration
+    watchReady = loadWatchState(gen)
+  }
+  return watchReady
+}
 
 async function readTagCatalog(): Promise<StoredTag[]> {
   try {
@@ -785,23 +1336,26 @@ function matchTag(tags: StoredTag[], folderName: string): StoredTag | undefined 
 }
 
 async function assignTorrentTag(infoHash: string, tagId: string) {
-  const parsed = await readShoalState()
-  const state: Record<string, unknown> = parsed
-    ? { ...parsed }
-    : { tags: [], torrentTags: {}, moveHistory: [], movedHashes: {} }
-  const torrentTags: Record<string, string[]> = {}
-  const rawTags = state.torrentTags
-  if (rawTags && typeof rawTags === "object" && !Array.isArray(rawTags)) {
-    for (const [hash, ids] of Object.entries(rawTags as Record<string, unknown>)) {
-      if (!Array.isArray(ids)) continue
-      torrentTags[hash] = ids.filter((id): id is string => typeof id === "string")
-    }
-  }
   const key = infoHash.toLowerCase()
-  const existing = torrentTags[key] ?? []
-  if (!existing.includes(tagId)) torrentTags[key] = [...existing, tagId]
-  state.torrentTags = torrentTags
-  await writeShoalState(state)
+  await updateShoalState((current) => {
+    const state: Record<string, unknown> =
+      Object.keys(current).length > 0
+        ? { ...current }
+        : { tags: [], torrentTags: {}, moveHistory: [], movedHashes: {} }
+    const torrentTags: Record<string, string[]> = {}
+    const rawTags = state.torrentTags
+    if (rawTags && typeof rawTags === "object" && !Array.isArray(rawTags)) {
+      for (const [hash, ids] of Object.entries(rawTags as Record<string, unknown>)) {
+        if (!Array.isArray(ids)) continue
+        torrentTags[hash] = ids.filter((id): id is string => typeof id === "string")
+      }
+    }
+    const existing = torrentTags[key] ?? []
+    if (existing.includes(tagId)) return null
+    torrentTags[key] = [...existing, tagId]
+    state.torrentTags = torrentTags
+    return state
+  })
 }
 
 function extractInfoHash(payload: unknown): string | null {
@@ -811,26 +1365,30 @@ function extractInfoHash(payload: unknown): string | null {
   return typeof hash === "string" && hash.trim() ? hash.trim().toLowerCase() : null
 }
 
-async function collectTorrentFiles(dir: string): Promise<string[]> {
+async function collectTorrentFiles(dir: string): Promise<Array<{ filePath: string; retireKey: string }>> {
   let entries: Dirent[]
   try {
     entries = await fs.readdir(dir, { withFileTypes: true })
   } catch {
     return []
   }
-  const files: string[] = []
+  const files: Array<{ filePath: string; retireKey: string }> = []
   for (const entry of entries) {
     if (!entry.name || entry.name.startsWith(".")) continue
     if (!entry.name.toLowerCase().endsWith(".torrent")) continue
     const fullPath = path.join(dir, entry.name)
     try {
       const stat = await fs.stat(fullPath)
-      if (stat.isFile() && stat.size > 0) files.push(fullPath)
+      if (stat.isFile() && stat.size > 0) {
+        const retireKey = `${fullPath}:${stat.mtimeMs}`
+        if (failedRetireKeys.has(retireKey)) continue
+        files.push({ filePath: fullPath, retireKey })
+      }
     } catch {
       // Unreadable files are skipped; the scan continues.
     }
   }
-  files.sort((a, b) => compareNames(path.basename(a), path.basename(b)))
+  files.sort((a, b) => compareNames(path.basename(a.filePath), path.basename(b.filePath)))
   return files
 }
 
@@ -852,6 +1410,7 @@ async function retireTorrentFile(filePath: string, deleteAfterAdd: boolean) {
 async function importTorrentFile(
   root: string,
   filePath: string,
+  retireKey: string,
   config: WatchFolderConfig,
   tag: StoredTag | undefined
 ) {
@@ -863,8 +1422,9 @@ async function importTorrentFile(
       "Content-Type": "application/x-bittorrent",
     }
     if (config.authHeader) headers.Authorization = config.authHeader
+    const rqbitBase = resolveRqbitBaseUrl(config.rqbitUrl)
     const response = await fetch(
-      `${normalizeBaseUrl(config.rqbitUrl)}/torrents?is_url=false&overwrite=true`,
+      buildUpstreamUrl(rqbitBase, "/torrents?is_url=false&overwrite=true"),
       {
         method: "POST",
         headers,
@@ -904,6 +1464,10 @@ async function importTorrentFile(
     try {
       await retireTorrentFile(filePath, config.deleteAfterAdd)
     } catch (err: unknown) {
+      if (failedRetireKeys.size > 500) {
+        failedRetireKeys.clear()
+      }
+      failedRetireKeys.add(retireKey)
       const retireMessage = clipMessage(`Added, but the source file could not be retired: ${errorMessage(err)}`)
       message = message ? `${message} ${retireMessage}` : retireMessage
     }
@@ -930,11 +1494,12 @@ async function importTorrentFile(
 async function scanWatchFolder(): Promise<number> {
   if (!watchConfig.enabled || !watchConfig.folder.trim()) return 0
   const config: WatchFolderConfig = { ...watchConfig }
-  const root = path.resolve(config.folder)
+  const root = path.resolve(expandHomeDir(config.folder))
   let importedCount = 0
   let changed = false
   const before = recentImports.length
   try {
+    await assertSafeFilesystemPath(root)
     let rootStat: Awaited<ReturnType<typeof fs.stat>>
     try {
       rootStat = await fs.stat(root)
@@ -964,8 +1529,8 @@ async function scanWatchFolder(): Promise<number> {
     }
 
     const tags = config.tagBySubfolder ? await readTagCatalog() : []
-    for (const filePath of await collectTorrentFiles(root)) {
-      if (await importTorrentFile(root, filePath, config, undefined)) importedCount++
+    for (const { filePath, retireKey } of await collectTorrentFiles(root)) {
+      if (await importTorrentFile(root, filePath, retireKey, config, undefined)) importedCount++
       changed = true
     }
 
@@ -986,8 +1551,8 @@ async function scanWatchFolder(): Promise<number> {
     children.sort((a, b) => compareNames(a.name, b.name))
     for (const child of children) {
       const tag = config.tagBySubfolder ? matchTag(tags, child.name) : undefined
-      for (const filePath of await collectTorrentFiles(child.path)) {
-        if (await importTorrentFile(root, filePath, config, tag)) importedCount++
+      for (const { filePath, retireKey } of await collectTorrentFiles(child.path)) {
+        if (await importTorrentFile(root, filePath, retireKey, config, tag)) importedCount++
         changed = true
       }
     }
@@ -1046,13 +1611,28 @@ export async function handleShoalApiRequest(
   const url = req.url || "/"
   const pathname = requestPathname(url)
 
-  if (pathname === "/api/shoal/health" && req.method === "GET") {
+  if (pathname === "/api/shoal" || pathname.startsWith("/api/shoal/")) {
+    try {
+      assertSameOriginCsrf(req)
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : 403
+      sendJson(res, status, { ok: false, error: errorMessage(err) })
+      return true
+    }
+  }
+
+  if (pathname === "/api/shoal/health") {
+    if (req.method !== "GET") {
+      sendJson(res, 405, { ok: false, error: "Method not allowed" })
+      return true
+    }
     sendJson(res, 200, {
       ok: true,
       canMoveFiles: true,
       defaultRqbitUrl: getDefaultRqbitUrl(),
       defaultDownloadDir: runtimeCtx.supervisor?.getConfig().downloadDir,
       managedRqbit: Boolean(runtimeCtx.supervisor?.getConfig().managedRqbit),
+      automationActive: Boolean(runtimeCtx.automation?.getStatus().running),
     })
     return true
   }
@@ -1087,20 +1667,44 @@ export async function handleShoalApiRequest(
       return true
     }
     try {
-      const raw = await readBodyBuffer(req)
+      assertJsonContentType(req)
+      const raw = await readBodyBuffer(req, MAX_JSON_BODY_BYTES)
       const body = JSON.parse(raw.toString("utf8")) as unknown
+      if (typeof body !== "object" || body === null || Array.isArray(body)) {
+        sendJson(res, 400, { ok: false, error: "Configuration patch must be a JSON object." })
+        return true
+      }
+
+      const disallowedKeys = Object.keys(body as Record<string, unknown>).filter(
+        (key) => !UI_EDITABLE_ENGINE_CONFIG_KEYS.has(key)
+      )
+      if (disallowedKeys.length > 0) {
+        sendJson(res, 400, {
+          ok: false,
+          error: `Field(s) cannot be modified via HTTP API: ${disallowedKeys.join(", ")}`,
+        })
+        return true
+      }
+
       const validated = validateServerConfigPatch(body)
       if (!validated.ok) {
         sendJson(res, 400, { ok: false, error: validated.error })
         return true
       }
-      const nextConfig = { ...supervisor.getConfig(), ...validated.patch }
+
+      const patch = { ...validated.patch }
+      if (patch.downloadDir !== undefined) {
+        patch.downloadDir = expandHomeDir(patch.downloadDir)
+        await assertSafeFilesystemPath(patch.downloadDir)
+      }
+
+      const nextConfig = { ...supervisor.getConfig(), ...patch }
       await saveServerConfig(nextConfig, nextConfig.dataDir)
       runtimeCtx.defaultRqbitUrl = rqbitUrlFromConfig(nextConfig)
       await supervisor.restart(nextConfig)
       sendJson(res, 200, await buildEngineStatusPayload(supervisor))
     } catch (err) {
-      const status = err instanceof SyntaxError ? 400 : 500
+      const status = err instanceof HttpError ? err.status : err instanceof SyntaxError ? 400 : 500
       sendJson(res, status, { ok: false, error: errorMessage(err) })
     }
     return true
@@ -1158,32 +1762,64 @@ export async function handleShoalApiRequest(
     }
     if (req.method === "PUT") {
       try {
-        const raw = await readBodyBuffer(req)
-        JSON.parse(raw.toString("utf8"))
+        assertJsonContentType(req)
+        const raw = await readBodyBuffer(req, MAX_JSON_BODY_BYTES)
+        const parsed = JSON.parse(raw.toString("utf8")) as unknown
+        if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+          sendJson(res, 400, { ok: false, error: "State payload must be a JSON object" })
+          return true
+        }
         await enqueueStateWrite(raw)
         sendJson(res, 200, { ok: true })
       } catch (err) {
-        sendJson(res, 400, { ok: false, error: String(err) })
+        const status = err instanceof HttpError ? err.status : 400
+        sendJson(res, status, { ok: false, error: errorMessage(err) })
       }
       return true
     }
+    sendJson(res, 405, { ok: false, error: "Method not allowed" })
+    return true
   }
 
-  if (pathname === "/api/shoal/move" && req.method === "POST") {
+  if (pathname === "/api/shoal/move") {
+    if (req.method !== "POST") {
+      sendJson(res, 405, { ok: false, error: "Method not allowed" })
+      return true
+    }
     try {
-      const raw = await readBodyBuffer(req)
-      const body = JSON.parse(raw.toString("utf8")) as MoveRequestBody
-      if (!body.targetFolder || typeof body.torrentId !== "number") {
+      assertJsonContentType(req)
+      const raw = await readBodyBuffer(req, MAX_JSON_BODY_BYTES)
+      const parsed = JSON.parse(raw.toString("utf8")) as unknown
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        sendJson(res, 400, { ok: false, error: "Request body must be a JSON object" })
+        return true
+      }
+      const body = parsed as MoveRequestBody
+      if (
+        typeof body.targetFolder !== "string" ||
+        !body.targetFolder.trim() ||
+        typeof body.torrentId !== "number" ||
+        !Number.isFinite(body.torrentId)
+      ) {
         sendJson(res, 400, { ok: false, error: "torrentId and targetFolder are required" })
+        return true
+      }
+      if (body.infoHash !== undefined && typeof body.infoHash !== "string") {
+        sendJson(res, 400, { ok: false, error: "infoHash must be a string" })
         return true
       }
       const result = await handleMoveTorrent(body)
       sendJson(res, 200, result)
     } catch (err) {
-      const status = err instanceof DriveNotMountedError ? 400 : 500
+      const status =
+        err instanceof HttpError
+          ? err.status
+          : err instanceof SyntaxError || err instanceof DriveNotMountedError
+            ? 400
+            : 500
       sendJson(res, status, {
         ok: false,
-        error: err instanceof Error ? err.message : String(err),
+        error: errorMessage(err),
       })
     }
     return true
@@ -1203,7 +1839,8 @@ export async function handleShoalApiRequest(
       sendJson(res, 200, await readDiskUsage(requested))
     } catch (err) {
       const message = errorMessage(err)
-      sendJson(res, message === "Invalid path" ? 400 : 500, { ok: false, error: message })
+      const status = err instanceof HttpError ? err.status : message === "Invalid path" ? 400 : 500
+      sendJson(res, status, { ok: false, error: message })
     }
     return true
   }
@@ -1217,7 +1854,8 @@ export async function handleShoalApiRequest(
       sendJson(res, 200, await listFolders(requestSearchParams(url).get("path")))
     } catch (err) {
       const message = errorMessage(err)
-      sendJson(res, message === "Invalid path" ? 400 : 500, { ok: false, error: message })
+      const status = err instanceof HttpError ? err.status : message === "Invalid path" ? 400 : 500
+      sendJson(res, status, { ok: false, error: message })
     }
     return true
   }
@@ -1228,7 +1866,8 @@ export async function handleShoalApiRequest(
       return true
     }
     try {
-      const raw = await readBodyBuffer(req)
+      assertJsonContentType(req)
+      const raw = await readBodyBuffer(req, MAX_JSON_BODY_BYTES)
       const body = JSON.parse(raw.toString("utf8")) as { parentPath?: unknown; name?: unknown }
       if (typeof body.parentPath !== "string" || typeof body.name !== "string") {
         sendJson(res, 400, { ok: false, error: "parentPath and name are required" })
@@ -1238,48 +1877,60 @@ export async function handleShoalApiRequest(
     } catch (err) {
       const message = errorMessage(err)
       const status =
-        message === "Folder already exists"
-          ? 409
-          : err instanceof SyntaxError ||
-              err instanceof DriveNotMountedError ||
-              message === "Invalid path" ||
-              message === "Parent folder does not exist" ||
-              message.startsWith("Folder name")
-            ? 400
-            : 500
+        err instanceof HttpError
+          ? err.status
+          : message === "Folder already exists"
+            ? 409
+            : err instanceof SyntaxError ||
+                err instanceof DriveNotMountedError ||
+                message === "Invalid path" ||
+                message === "Parent folder does not exist" ||
+                message.startsWith("Folder name")
+              ? 400
+              : 500
       sendJson(res, status, { ok: false, error: message })
     }
     return true
   }
 
   if (pathname === "/api/shoal/watch") {
-    await watchReady
+    await ensureWatchReady()
     if (req.method === "GET") {
       sendJson(res, 200, watchStatusPayload())
       return true
     }
     if (req.method === "PUT") {
       try {
-        const raw = await readBodyBuffer(req)
-        watchConfig = parseWatchConfig(JSON.parse(raw.toString("utf8")) as unknown)
+        assertJsonContentType(req)
+        const raw = await readBodyBuffer(req, MAX_JSON_BODY_BYTES)
+        const parsed = parseWatchConfig(
+          JSON.parse(raw.toString("utf8")) as unknown,
+          watchConfig.authHeader
+        )
+        if (parsed.folder) {
+          await assertSafeFilesystemPath(parsed.folder)
+        }
+        watchConfig = parsed
         await persistWatchState()
         restartWatchTimer()
         sendJson(res, 200, { ok: true, ...watchStatusPayload() })
       } catch (err) {
         const message = errorMessage(err)
         const status =
-          err instanceof SyntaxError ||
-          message.startsWith("enabled") ||
-          message.startsWith("folder") ||
-          message.startsWith("pollSeconds") ||
-          message.startsWith("deleteAfterAdd") ||
-          message.startsWith("tagBySubfolder") ||
-          message.startsWith("rqbitUrl") ||
-          message.startsWith("authHeader") ||
-          message.startsWith("Config") ||
-          message === "Invalid path"
-            ? 400
-            : 500
+          err instanceof HttpError
+            ? err.status
+            : err instanceof SyntaxError ||
+                message.startsWith("enabled") ||
+                message.startsWith("folder") ||
+                message.startsWith("pollSeconds") ||
+                message.startsWith("deleteAfterAdd") ||
+                message.startsWith("tagBySubfolder") ||
+                message.startsWith("rqbitUrl") ||
+                message.startsWith("authHeader") ||
+                message.startsWith("Config") ||
+                message === "Invalid path"
+              ? 400
+              : 500
         sendJson(res, status, { ok: false, error: message })
       }
       return true
@@ -1294,33 +1945,59 @@ export async function handleShoalApiRequest(
       return true
     }
     try {
-      await watchReady
+      await ensureWatchReady()
       const importedCount = await runWatchScan()
       sendJson(res, 200, { ok: true, importedCount, recentImports })
     } catch (err) {
-      sendJson(res, 500, { ok: false, error: errorMessage(err) })
+      const status = err instanceof HttpError ? err.status : 500
+      sendJson(res, status, { ok: false, error: errorMessage(err) })
     }
     return true
   }
 
-  if (url.startsWith("/api/rqbit")) {
-    const rqbitBase = normalizeBaseUrl(req.headers["x-rqbit-url"] as string | undefined)
-    const upstreamPath = url.slice("/api/rqbit".length) || "/"
-    const targetUrl = `${rqbitBase}${upstreamPath}`
+  if (pathname === "/api/shoal" || pathname.startsWith("/api/shoal/")) {
+    sendJson(res, 404, { ok: false, error: "Not found" })
+    return true
+  }
+
+  if (pathname === "/api/rqbit" || pathname.startsWith("/api/rqbit/")) {
+    try {
+      assertSameOriginCsrf(req)
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : 403
+      sendJson(res, status, { ok: false, error: errorMessage(err) })
+      return true
+    }
+
+    let rqbitBase: string
+    let targetUrl: string
+    try {
+      rqbitBase = resolveRqbitBaseUrl(req.headers["x-rqbit-url"] as string | undefined)
+      const upstreamPath = url.slice("/api/rqbit".length) || "/"
+      targetUrl = buildUpstreamUrl(rqbitBase, upstreamPath)
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : 400
+      sendJson(res, status, { ok: false, error: errorMessage(err) })
+      return true
+    }
 
     const abortController = new AbortController()
+    activeProxyControllers.add(abortController)
     // NOTE: Do NOT attach to req.on("close") — Node/Bun fires `req` close as soon
     // as the request body finishes reading, which would abort POST requests before
     // the upstream fetch even starts. `res` close before `writableEnded` signals
     // an actual client disconnect.
-    res.on("close", () => {
+    const onClientClose = () => {
       if (!res.writableEnded) abortController.abort()
-    })
+    }
+    if (typeof res.on === "function") {
+      res.on("close", onClientClose)
+    }
 
     try {
       const method = req.method || "GET"
       const hasBody = method !== "GET" && method !== "HEAD"
-      const body = hasBody ? await readBodyBuffer(req) : undefined
+      const body = hasBody ? await readBodyBuffer(req, MAX_RQBIT_BODY_BYTES) : undefined
 
       const headers = new Headers()
       const forwardList = ["content-type", "accept", "authorization", "range"]
@@ -1339,6 +2016,7 @@ export async function handleShoalApiRequest(
       res.statusCode = upstream.status
       const copyHeaders = [
         "content-type",
+        "content-length",
         "content-disposition",
         "content-range",
         "accept-ranges",
@@ -1352,17 +2030,46 @@ export async function handleShoalApiRequest(
       // Stream response directly so infinite endpoints like /stream_logs and media streams work smoothly.
       if (upstream.body) {
         const reader = upstream.body.getReader()
+        let clientDisconnected = false
+        const markDisconnected = () => {
+          clientDisconnected = true
+        }
+        if (typeof res.once === "function") {
+          res.once("close", markDisconnected)
+          res.once("error", markDisconnected)
+        }
         try {
           while (true) {
+            if (clientDisconnected || res.writableEnded || res.destroyed) {
+              await reader.cancel().catch(() => {})
+              break
+            }
             const { done, value } = await reader.read()
             if (done) break
-            if (!res.writableEnded) {
-              res.write(Buffer.from(value))
+            if (clientDisconnected || res.writableEnded || res.destroyed) {
+              await reader.cancel().catch(() => {})
+              break
+            }
+            const canContinue = res.write(Buffer.from(value))
+            if (!canContinue && typeof res.once === "function") {
+              await new Promise<void>((resolve) => {
+                const finish = () => {
+                  res.off?.("drain", finish)
+                  res.off?.("close", finish)
+                  res.off?.("error", finish)
+                  resolve()
+                }
+                res.once("drain", finish)
+                res.once("close", finish)
+                res.once("error", finish)
+              })
             }
           }
         } catch {
-          // Client closed stream
+          await reader.cancel().catch(() => {})
         } finally {
+          res.off?.("close", markDisconnected)
+          res.off?.("error", markDisconnected)
           reader.releaseLock()
           if (!res.writableEnded) res.end()
         }
@@ -1371,12 +2078,19 @@ export async function handleShoalApiRequest(
       }
     } catch (err) {
       if (!res.headersSent) {
-        sendJson(res, 502, {
-          human_readable: `Cannot reach rqbit at ${rqbitBase}: ${
-            err instanceof Error ? err.message : String(err)
-          }`,
-        })
+        if (err instanceof HttpError) {
+          sendJson(res, err.status, { ok: false, error: err.message })
+        } else {
+          sendJson(res, 502, {
+            human_readable: `Cannot reach rqbit at ${rqbitBase}: ${
+              err instanceof Error ? err.message : String(err)
+            }`,
+          })
+        }
       }
+    } finally {
+      activeProxyControllers.delete(abortController)
+      res.off?.("close", onClientClose)
     }
     return true
   }

@@ -50,11 +50,16 @@ export interface MoveTorrentResult {
   movedCount?: number
 }
 
+export type StateMutator = (
+  current: Record<string, unknown>
+) => Record<string, unknown> | null
+
 export interface AutomationDeps {
   getRqbitUrl: () => string
   getAuthHeader?: () => string | undefined
   readState: () => Promise<Record<string, unknown> | null>
-  writeState: (state: Record<string, unknown>) => Promise<void>
+  writeState?: (state: Record<string, unknown>) => Promise<void>
+  updateState?: (mutator: StateMutator) => Promise<Record<string, unknown> | null>
   moveTorrent: (req: MoveTorrentRequest) => Promise<MoveTorrentResult>
   checkMountAvailability?: (targetPath: string) => Promise<MountCheckResult>
   fetchFn?: typeof fetch
@@ -333,19 +338,35 @@ export class ShoalAutomationEngine {
         return
       }
 
+      // Prune unmounted-drive warning entries for hashes no longer present in rqbit.
+      const activeHashes = new Set<string>()
+      for (const torrent of torrents) {
+        if (torrent.info_hash) activeHashes.add(torrent.info_hash)
+      }
+      for (const warnKey of this.warnedUnmounted) {
+        const colonIdx = warnKey.indexOf(":")
+        const warnHash = colonIdx === -1 ? warnKey : warnKey.slice(0, colonIdx)
+        if (!activeHashes.has(warnHash)) {
+          this.warnedUnmounted.delete(warnKey)
+        }
+      }
+
       const tags = parseTags(rawState.tags)
       const tagMap = new Map(tags.map((t) => [t.id, t]))
       const torrentTags = parseTorrentTags(rawState.torrentTags)
       const movedHashes = parseMovedHashes(rawState.movedHashes)
-      const moveHistory = parseMoveHistory(rawState.moveHistory)
       const completedAt = parseCompletedAt(rawState.completedAt)
       const seedLimitEnforced = parseSeedLimitEnforced(rawState.seedLimitEnforced)
       const seedLimitSettings = parseSeedLimitSettings(rawState)
 
-      let torrentTagsDirty = false
-      let moveStateDirty = false
-      let completedAtDirty = false
-      let seedLimitEnforcedDirty = false
+      // Track only deltas computed during this tick so slow EXDEV moves never clobber
+      // concurrent browser edits when merged via updateState.
+      const matchedTagsDelta: Record<string, string[]> = {}
+      const movedHashesDelta: Record<string, string> = {}
+      const newMoveEvents: MoveEvent[] = []
+      const movedInThisTick = new Set<string>()
+      const completedAtDelta: Record<string, number> = {}
+      const seedLimitEnforcedDelta = new Map<string, boolean>()
 
       const getAssignedTags = (infoHash: string): TagDefinition[] => {
         const ids = torrentTags[infoHash]
@@ -381,8 +402,9 @@ export class ShoalAutomationEngine {
             .map(({ tag }) => tag)
           if (matchedTags.length === 0) continue
 
-          torrentTags[hash] = matchedTags.map((tag) => tag.id)
-          torrentTagsDirty = true
+          const matchedIds = matchedTags.map((tag) => tag.id)
+          torrentTags[hash] = matchedIds
+          matchedTagsDelta[hash] = matchedIds
           this.recordAction(
             "tag-match",
             torrent,
@@ -445,7 +467,9 @@ export class ShoalAutomationEngine {
             const finalFrom = result.fromFolder ? path.resolve(result.fromFolder) : currentFolder
             const moveTime = this.now()
             movedHashes[hash] = finalTo
-            moveHistory.unshift({
+            movedHashesDelta[hash] = finalTo
+            movedInThisTick.add(hash)
+            newMoveEvents.unshift({
               id: `mv-${moveTime.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
               infoHash: hash,
               torrentName: torrentDisplayName(torrent),
@@ -456,10 +480,6 @@ export class ShoalAutomationEngine {
               status: "moved",
               timestamp: moveTime,
             })
-            if (moveHistory.length > MAX_MOVE_HISTORY) {
-              moveHistory.length = MAX_MOVE_HISTORY
-            }
-            moveStateDirty = true
             this.recordAction(
               "auto-move",
               torrent,
@@ -493,13 +513,16 @@ export class ShoalAutomationEngine {
         if (!hash || !torrent.stats?.finished) continue
         if (completedAt[hash] == null) {
           completedAt[hash] = seedNow
-          completedAtDirty = true
+          completedAtDelta[hash] = seedNow
         }
       }
 
       for (const torrent of torrents) {
         const hash = torrent.info_hash
         if (!hash || torrent.stats?.state !== "live" || !torrent.stats.finished) continue
+        // Skip seed-limit enforcement in the same tick for torrents just auto-moved,
+        // because forget + re-add changed their rqbit torrent ID.
+        if (movedInThisTick.has(hash)) continue
 
         const limit = resolveEffectiveSeedLimit(getAssignedTags(hash), seedLimitSettings)
         const verdict = evaluateSeedLimit(torrent, completedAt[hash] ?? null, seedNow, limit)
@@ -507,7 +530,7 @@ export class ShoalAutomationEngine {
         if (!verdict.exceeded) {
           if (seedLimitEnforced[hash]) {
             delete seedLimitEnforced[hash]
-            seedLimitEnforcedDirty = true
+            seedLimitEnforcedDelta.set(hash, false)
           }
           continue
         }
@@ -534,7 +557,7 @@ export class ShoalAutomationEngine {
           }
 
           seedLimitEnforced[hash] = true
-          seedLimitEnforcedDirty = true
+          seedLimitEnforcedDelta.set(hash, true)
           const reasonDetail =
             verdict.reason === "time"
               ? `seeded ${Math.round(verdict.seededMinutes)}m >= ${limit.maxSeedMinutes}m`
@@ -558,16 +581,91 @@ export class ShoalAutomationEngine {
         }
       }
 
-      if (torrentTagsDirty || moveStateDirty || completedAtDirty || seedLimitEnforcedDirty) {
-        const nextState: Record<string, unknown> = { ...rawState }
-        if (torrentTagsDirty) nextState.torrentTags = torrentTags
-        if (moveStateDirty) {
-          nextState.movedHashes = movedHashes
-          nextState.moveHistory = moveHistory
+      const hasTagDelta = Object.keys(matchedTagsDelta).length > 0
+      const hasMoveDelta = Object.keys(movedHashesDelta).length > 0 || newMoveEvents.length > 0
+      const hasCompletedAtDelta = Object.keys(completedAtDelta).length > 0
+      const hasSeedLimitDelta = seedLimitEnforcedDelta.size > 0
+
+      if (hasTagDelta || hasMoveDelta || hasCompletedAtDelta || hasSeedLimitDelta) {
+        const applyDeltas: StateMutator = (latest) => {
+          const nextState: Record<string, unknown> = { ...latest }
+          let mutated = false
+
+          if (hasTagDelta) {
+            const latestTorrentTags = parseTorrentTags(latest.torrentTags)
+            let tagsChanged = false
+            for (const [hash, ids] of Object.entries(matchedTagsDelta)) {
+              const existing = latestTorrentTags[hash]
+              if (!existing || existing.length === 0) {
+                latestTorrentTags[hash] = [...ids]
+                tagsChanged = true
+              }
+            }
+            if (tagsChanged) {
+              nextState.torrentTags = latestTorrentTags
+              mutated = true
+            }
+          }
+
+          if (hasMoveDelta) {
+            const latestMovedHashes = parseMovedHashes(latest.movedHashes)
+            for (const [hash, folder] of Object.entries(movedHashesDelta)) {
+              latestMovedHashes[hash] = folder
+            }
+            const latestMoveHistory = parseMoveHistory(latest.moveHistory)
+            const mergedHistory = [...newMoveEvents, ...latestMoveHistory].slice(0, MAX_MOVE_HISTORY)
+            nextState.movedHashes = latestMovedHashes
+            nextState.moveHistory = mergedHistory
+            mutated = true
+          }
+
+          if (hasCompletedAtDelta) {
+            const latestCompletedAt = parseCompletedAt(latest.completedAt)
+            let completedChanged = false
+            for (const [hash, ts] of Object.entries(completedAtDelta)) {
+              if (latestCompletedAt[hash] == null) {
+                latestCompletedAt[hash] = ts
+                completedChanged = true
+              }
+            }
+            if (completedChanged) {
+              nextState.completedAt = latestCompletedAt
+              mutated = true
+            }
+          }
+
+          if (hasSeedLimitDelta) {
+            const latestEnforced = parseSeedLimitEnforced(latest.seedLimitEnforced)
+            let enforcedChanged = false
+            for (const [hash, flag] of seedLimitEnforcedDelta.entries()) {
+              if (flag) {
+                if (!latestEnforced[hash]) {
+                  latestEnforced[hash] = true
+                  enforcedChanged = true
+                }
+              } else if (latestEnforced[hash]) {
+                delete latestEnforced[hash]
+                enforcedChanged = true
+              }
+            }
+            if (enforcedChanged) {
+              nextState.seedLimitEnforced = latestEnforced
+              mutated = true
+            }
+          }
+
+          return mutated ? nextState : null
         }
-        if (completedAtDirty) nextState.completedAt = completedAt
-        if (seedLimitEnforcedDirty) nextState.seedLimitEnforced = seedLimitEnforced
-        await this.deps.writeState(nextState)
+
+        if (this.deps.updateState) {
+          await this.deps.updateState(applyDeltas)
+        } else if (this.deps.writeState) {
+          const latest = (await this.deps.readState()) ?? rawState
+          const next = applyDeltas(latest)
+          if (next) {
+            await this.deps.writeState(next)
+          }
+        }
       }
     } catch (err) {
       this.lastError = errorMessage(err)
