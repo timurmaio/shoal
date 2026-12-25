@@ -185,7 +185,7 @@ export function InspectorDrawer(props: InspectorDrawerProps) {
     >
       <DrawerBackdrop />
       <DrawerContent
-        class="w-[min(36rem,94vw)] max-w-[94vw] max-h-dvh h-full p-0 gap-0 max-[860px]:w-screen max-[860px]:max-w-[100vw] max-[860px]:rounded-none"
+        class="w-[min(36rem,94vw)] max-w-[94vw] max-h-dvh h-full p-0 gap-0 max-[860px]:w-screen max-[860px]:max-w-[100vw] max-[860px]:rounded-none max-[860px]:border-0"
         initialFocus="content"
       >
         <Show when={torrent()}>
@@ -234,7 +234,10 @@ export function InspectorDrawer(props: InspectorDrawerProps) {
                       <span class="tabular-nums">{formatBytes(t().stats?.total_bytes || 0)}</span>
                     </DrawerDescription>
                   </div>
-                  <DrawerClose aria-label="Close inspector">
+                  <DrawerClose
+                    class="size-11 p-0 border-transparent bg-transparent shrink-0"
+                    aria-label="Close inspector"
+                  >
                     <IconClose width={15} height={15} />
                   </DrawerClose>
                 </div>
@@ -278,10 +281,10 @@ export function InspectorDrawer(props: InspectorDrawerProps) {
                         </Button>
                         <Button
                           onClick={() => {
-                            void navigator.clipboard.writeText(
-                              buildMagnetLink(t().info_hash, t().name)
+                            void props.store.copyText(
+                              buildMagnetLink(t().info_hash, t().name),
+                              "Magnet link copied"
                             )
-                            props.store.toaster("Magnet link copied")
                           }}
                         >
                           <IconMagnet width={14} height={14} />
@@ -419,8 +422,7 @@ export function InspectorDrawer(props: InspectorDrawerProps) {
                             class="inline-flex items-center justify-center size-[1.375rem] border border-transparent rounded-ui bg-transparent text-muted-foreground cursor-pointer p-0 hover:bg-hover hover:border-border hover:text-foreground"
                             aria-label="Copy infohash"
                             onClick={() => {
-                              void navigator.clipboard.writeText(t().info_hash)
-                              props.store.toaster("Infohash copied")
+                              void props.store.copyText(t().info_hash, "Infohash copied")
                             }}
                           >
                             <IconCopy width={12} height={12} />
@@ -520,8 +522,8 @@ export function InspectorDrawer(props: InspectorDrawerProps) {
                         </div>
                       }
                     >
-                      <div class="overflow-x-auto">
-                        <table class="w-full border-collapse text-xs border border-border rounded-ui overflow-hidden [&_th]:px-2.5 [&_th]:py-[0.45rem] [&_th]:text-left [&_th]:border-b [&_th]:border-border [&_th]:bg-sidebar [&_th]:text-[0.6875rem] [&_th]:font-semibold [&_th]:text-muted-foreground [&_td]:px-2.5 [&_td]:py-[0.45rem] [&_td]:text-left [&_td]:border-b [&_td]:border-border [&_td]:whitespace-nowrap [&_tr:last-child_td]:border-b-0">
+                      <div class="overflow-x-auto border border-border rounded-ui">
+                        <table class="w-full border-collapse text-xs [&_th]:px-2.5 [&_th]:py-[0.45rem] [&_th]:text-left [&_th]:border-b [&_th]:border-border [&_th]:bg-sidebar [&_th]:text-[0.6875rem] [&_th]:font-semibold [&_th]:text-muted-foreground [&_td]:px-2.5 [&_td]:py-[0.45rem] [&_td]:text-left [&_td]:border-b [&_td]:border-border [&_td]:whitespace-nowrap [&_tr:last-child_td]:border-b-0">
                           <thead>
                             <tr>
                               <For each={PEER_COLUMNS}>

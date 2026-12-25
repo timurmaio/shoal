@@ -131,9 +131,18 @@ export function TorrentTable(props: TorrentTableProps) {
                           <IconAlert width={13} height={13} />
                         </Show>
                       </span>
-                      <span class="font-semibold truncate min-w-0" dir="auto" title={t().name || t().info_hash}>
+                      <button
+                        type="button"
+                        class="border-0 p-0 bg-transparent text-foreground font-semibold truncate min-w-0 text-left cursor-pointer rounded-[calc(var(--ui-radius)*0.5)]"
+                        dir="auto"
+                        title={t().name || t().info_hash}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          props.store.setInspectedId(t().id)
+                        }}
+                      >
                         {t().name || t().info_hash}
-                      </span>
+                      </button>
                       <TagPills tags={tags()} max={1} compact class="@max-[34rem]:hidden" />
                     </div>
                   </td>
@@ -141,7 +150,7 @@ export function TorrentTable(props: TorrentTableProps) {
                     <div class="flex items-center gap-[0.45rem]">
                       <div class="flex-1 h-[0.3125rem] rounded-full bg-muted overflow-hidden @max-[34rem]:hidden">
                         <div
-                          class="h-full bg-down data-[state=seeding]:bg-[color-mix(in_oklab,var(--shoal-up)_55%,var(--ui-muted))] data-[state=completed]:bg-[color-mix(in_oklab,var(--shoal-up)_55%,var(--ui-muted))] data-[state=paused]:bg-paused data-[state=error]:bg-destructive"
+                          class="h-full bg-down data-[state=seeding]:bg-[color-mix(in_oklab,var(--shoal-up)_55%,var(--ui-muted))] data-[state=completed]:bg-[color-mix(in_oklab,var(--shoal-up)_55%,var(--ui-muted))] data-[state=paused]:bg-paused data-[state=moving]:bg-move data-[state=error]:bg-destructive"
                           data-state={status()}
                           style={{ width: `${pct()}%` }}
                         />

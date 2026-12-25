@@ -40,15 +40,16 @@ export function PieceMap(props: PieceMapProps) {
 
   return (
     <div
+      role="img"
       class="grid grid-cols-[repeat(auto-fill,minmax(0.5rem,1fr))] gap-[2px] p-3 border border-border rounded-ui bg-surface"
       aria-label="Piece availability map"
     >
-      <For each={cells()}>
+      <For each={cells()} keyed={false}>
         {(have) => (
           <span
             class="aspect-square rounded-[1.5px] bg-muted data-[have=true]:bg-down data-[complete=true]:bg-up"
-            data-have={have ? "true" : undefined}
-            data-complete={props.finished && have ? "true" : undefined}
+            data-have={have() ? "true" : undefined}
+            data-complete={props.finished && have() ? "true" : undefined}
           />
         )}
       </For>

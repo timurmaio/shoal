@@ -316,18 +316,22 @@ export function EngineSettingsSection(props: EngineSettingsSectionProps) {
                     <FieldLabel for="shoal-bind-device">Network Interface</FieldLabel>
                     <select
                       id="shoal-bind-device"
-                      class="w-full h-8 px-2.5 border border-input rounded-ui bg-background text-foreground text-ellipsis"
+                      class="w-full h-8 max-[860px]:h-11 px-2.5 border border-input rounded-ui bg-background text-foreground text-ellipsis"
                       value={bindDevice()}
                       onChange={(e) => setBindDevice(e.currentTarget.value)}
                     >
-                      <option value="">System default (all interfaces)</option>
-                      <For each={status().interfaces}>
+                      <option value="" selected={bindDevice() === ""}>
+                        System default (all interfaces)
+                      </option>
+                      <For each={status().interfaces} keyed={(iface) => iface.name}>
                         {(iface) => (
-                          <option value={iface.name}>{formatInterfaceLabel(iface)}</option>
+                          <option value={iface().name} selected={bindDevice() === iface().name}>
+                            {formatInterfaceLabel(iface())}
+                          </option>
                         )}
                       </For>
                       <Show when={missingConfiguredDevice()}>
-                        <option value={bindDevice()}>
+                        <option value={bindDevice()} selected={missingConfiguredDevice()}>
                           {bindDevice()} (not currently detected)
                         </option>
                       </Show>

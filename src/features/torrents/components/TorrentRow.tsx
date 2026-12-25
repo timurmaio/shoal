@@ -92,12 +92,13 @@ export function TorrentRow(props: TorrentRowProps) {
         props.store.setMoveTargetIds([item.id])
         break
       case "copy-magnet":
-        void navigator.clipboard.writeText(buildMagnetLink(item.info_hash, item.name))
-        props.store.toaster("Magnet link copied")
+        void props.store.copyText(
+          buildMagnetLink(item.info_hash, item.name),
+          "Magnet link copied"
+        )
         break
       case "copy-hash":
-        void navigator.clipboard.writeText(item.info_hash)
-        props.store.toaster("Infohash copied", { description: item.info_hash })
+        void props.store.copyText(item.info_hash, "Infohash copied", item.info_hash)
         break
       case "playlist":
         void props.store.copyPlaylistUrl(item.id)
@@ -167,13 +168,18 @@ export function TorrentRow(props: TorrentRowProps) {
       <div class="flex flex-col gap-1.5 min-w-0">
         <div class="flex items-center gap-2 min-w-0 min-h-5 max-[640px]:flex-wrap max-[640px]:gap-y-1.5">
           {/* <wbr> breaks lines even under nowrap, so it only applies when mobile wraps to 2 lines. */}
-          <span
-            class="text-sm font-semibold tracking-[-0.01em] truncate min-w-0 text-left [&_wbr]:hidden max-[640px]:line-clamp-2 max-[640px]:basis-full max-[640px]:whitespace-normal max-[640px]:[overflow-wrap:anywhere] max-[640px]:[&_wbr]:inline"
+          <button
+            type="button"
+            class="border-0 p-0 bg-transparent text-foreground text-sm font-semibold tracking-[-0.01em] truncate min-w-0 text-left cursor-pointer rounded-[calc(var(--ui-radius)*0.5)] [&_wbr]:hidden max-[640px]:line-clamp-2 max-[640px]:basis-full max-[640px]:whitespace-normal max-[640px]:[overflow-wrap:anywhere] max-[640px]:[&_wbr]:inline"
             dir="auto"
             title={t().name || t().info_hash}
+            onClick={(e) => {
+              e.stopPropagation()
+              props.store.setInspectedId(t().id)
+            }}
           >
             <BreakableName name={t().name || t().info_hash} />
-          </span>
+          </button>
 
           <TagPills tags={assignedTags()} max={2} />
 
@@ -326,28 +332,37 @@ export function TorrentRow(props: TorrentRowProps) {
             <MenuSub>
               <MenuSubTrigger>Tags</MenuSubTrigger>
               <MenuSubContent>
-                <For each={props.store.tags()}>
-                  {(tag) => {
-                    const checked = () =>
-                      (props.store.torrentTags()[t().info_hash] || []).includes(tag.id)
-                    return (
-                      <MenuCheckboxItem
-                        value={tag.id}
-                        checked={checked()}
-                        onCheckedChange={() =>
-                          props.store.toggleTagForTorrent(t().info_hash, tag.id)
-                        }
-                      >
-                        <MenuItemIndicator />
-                        <span
-                          class="size-[0.5625rem] rounded-full shrink-0 me-[0.35rem]"
-                          style={{ background: tag.color }}
-                        />
-                        <span>{tag.name}</span>
-                      </MenuCheckboxItem>
-                    )
-                  }}
-                </For>
+                <Show
+                  when={props.store.tags().length > 0}
+                  fallback={
+                    <MenuItem value="__no-tags__" disabled>
+                      No tags yet
+                    </MenuItem>
+                  }
+                >
+                  <For each={props.store.tags()}>
+                    {(tag) => {
+                      const checked = () =>
+                        (props.store.torrentTags()[t().info_hash] || []).includes(tag.id)
+                      return (
+                        <MenuCheckboxItem
+                          value={tag.id}
+                          checked={checked()}
+                          onCheckedChange={() =>
+                            props.store.toggleTagForTorrent(t().info_hash, tag.id)
+                          }
+                        >
+                          <MenuItemIndicator />
+                          <span
+                            class="size-[0.5625rem] rounded-full shrink-0 me-[0.35rem]"
+                            style={{ background: tag.color }}
+                          />
+                          <span>{tag.name}</span>
+                        </MenuCheckboxItem>
+                      )
+                    }}
+                  </For>
+                </Show>
               </MenuSubContent>
             </MenuSub>
 

@@ -157,9 +157,10 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
                     {(swatch) => (
                       <button
                         type="button"
-                        class="size-6 max-[860px]:size-8 rounded-full border-2 border-transparent cursor-pointer p-0 transition-transform duration-150 ease-shoal hover:scale-110 motion-reduce:transition-[background-color,border-color] motion-reduce:transform-none data-[selected=true]:border-foreground data-[selected=true]:shadow-[0_0_0_2px_var(--ui-background)_inset]"
+                        class="size-6 max-[860px]:size-8 rounded-full border-2 border-transparent cursor-pointer p-0 transition-[scale] duration-150 ease-shoal hover:scale-110 motion-reduce:transition-[background-color,border-color] motion-reduce:scale-none data-[selected=true]:border-foreground data-[selected=true]:shadow-[0_0_0_2px_var(--ui-background)_inset]"
                         style={{ background: swatch }}
                         data-selected={color() === swatch ? "true" : "false"}
+                        aria-pressed={color() === swatch ? "true" : "false"}
                         aria-label={`Select color ${swatch}`}
                         onClick={() => setColor(swatch)}
                       />
@@ -321,15 +322,18 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
                                 </Show>
                               </div>
                               <span
-                                class="inline-flex items-center gap-[0.3rem] min-w-0 max-w-full font-mono text-[0.6875rem] text-muted-foreground [&>svg]:shrink-0 [&>svg]:text-move"
+                                class="inline-flex items-center gap-[0.3rem] min-w-0 max-w-full font-mono text-[0.6875rem] text-muted-foreground"
                                 title={tag.targetFolder}
                               >
                                 <Show when={tag.autoMoveOnComplete}>
-                                  <IconSparkleMove
-                                    width={11}
-                                    height={11}
+                                  <span
+                                    role="img"
+                                    class="inline-flex items-center shrink-0 text-move"
+                                    title="Moves here when finished"
                                     aria-label="Moves here when finished"
-                                  />
+                                  >
+                                    <IconSparkleMove width={11} height={11} />
+                                  </span>
                                 </Show>
                                 <span class="min-w-0 truncate">{tag.targetFolder}</span>
                               </span>

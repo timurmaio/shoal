@@ -1,18 +1,9 @@
 /* Minimal rules that Tailwind utilities cannot express cleanly:
    - Custom @keyframes & SVG child animations
    - Unlayered dialog centering & entrance/exit transitions
-   - Global @ui-sdk/core slot focus, press, touch-hover, tab, and toast overrides
+   - Layered @ui-sdk/core slot focus, press, touch-hover, tab, and toast overrides
    - Scoped @ui-sdk/core slot tones (progress, meter, command palette) & scrollbar
    - Mobile iOS zoom prevention & prefers-reduced-motion */
-
-/* Brand logo swim animation */
-.shoal-brand-mark[data-active="true"] .shoal-fish-big {
-  animation: shoal-swim 2.8s ease-in-out infinite;
-}
-
-.shoal-brand-mark[data-active="true"] .shoal-fish-mini {
-  animation: shoal-swim 2.8s ease-in-out 0.35s infinite;
-}
 
 @keyframes shoal-swim {
   0%,
@@ -70,219 +61,7 @@
   transition: none;
 }
 
-[data-slot="dialog-content"]:has(> form > [data-sticky]) {
-  padding-bottom: 0;
-}
-
-/* Controls: slimmer focus ring and tactile press response */
-:where([data-slot], button, a, summary, select):focus-visible {
-  outline: 2px solid var(--ui-ring);
-  outline-offset: 2px;
-}
-
-:is(
-  [data-slot="dialog-content"],
-  [data-slot="alert-dialog-content"],
-  [data-slot="drawer-content"],
-  [data-slot="command-input"]
-):focus-visible {
-  outline: none;
-}
-
-:is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):focus-visible {
-  outline-offset: -1px;
-}
-
-:is(
-  [data-slot="button"],
-  [data-slot="tooltip-trigger"],
-  [data-slot="menu-trigger"],
-  [data-slot="popover-trigger"],
-  [data-slot="dialog-close"],
-  [data-slot="alert-dialog-close"],
-  [data-slot="drawer-close"]
-) {
-  transition:
-    background-color 150ms var(--shoal-ease-out),
-    border-color 150ms var(--shoal-ease-out),
-    color 150ms var(--shoal-ease-out),
-    scale 120ms var(--shoal-ease-out);
-}
-
-:is(
-    [data-slot="button"],
-    [data-slot="tooltip-trigger"],
-    [data-slot="menu-trigger"],
-    [data-slot="popover-trigger"],
-    [data-slot="dialog-close"],
-    [data-slot="alert-dialog-close"],
-    [data-slot="drawer-close"]
-  ):active:not([data-disabled]) {
-  scale: 0.97;
-}
-
-/* Prevent sticky hover fills on touch devices for ui-sdk buttons */
-@media (hover: none) {
-  :is(
-      [data-slot="button"],
-      [data-slot="tooltip-trigger"],
-      [data-slot="menu-trigger"],
-      [data-slot="popover-trigger"],
-      [data-slot="dialog-close"],
-      [data-slot="alert-dialog-close"],
-      [data-slot="drawer-close"]
-    ):not([data-variant]):hover {
-    background: var(--ui-background);
-  }
-}
-
-/* Tabs & Toasts */
-[data-slot="tabs-list"] {
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-[data-slot="tabs-tab"] {
-  flex-shrink: 0;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-[data-slot="tabs-tab"]:focus-visible {
-  outline: 2px solid var(--ui-ring);
-  outline-offset: -2px;
-  border-radius: calc(var(--ui-radius) * 0.75);
-}
-
-[data-slot="toast"] {
-  transition:
-    opacity 200ms var(--shoal-ease-out),
-    translate 200ms var(--shoal-ease-out);
-}
-
-[data-slot="toast"]:is([data-starting-style], [data-ending-style]) {
-  opacity: 0;
-  translate: 0 0.5rem;
-}
-
-[data-slot="toast"] :is([data-slot="toast-title"], [data-slot="toast-description"]) {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-[data-slot="toast-description"] {
-  display: -webkit-box;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-}
-
-/* Data-attribute slot tones for ui-sdk Meter & Progress */
-[data-usage] [data-slot="meter-indicator"] {
-  background: var(--shoal-down);
-}
-
-[data-usage="high"] [data-slot="meter-indicator"] {
-  background: var(--shoal-paused);
-}
-
-[data-usage="critical"] [data-slot="meter-indicator"] {
-  background: var(--ui-destructive);
-}
-
-[data-tone="downloading"] [data-slot="progress-indicator"] {
-  background: var(--shoal-down);
-}
-
-[data-tone="seeding"] [data-slot="progress-indicator"] {
-  background: color-mix(in oklab, var(--shoal-up) 55%, var(--ui-muted));
-}
-
-[data-tone="paused"] [data-slot="progress-indicator"] {
-  background: var(--shoal-paused);
-}
-
-[data-tone="moving"] [data-slot="progress-indicator"] {
-  background: var(--shoal-move);
-}
-
-[data-tone="error"] [data-slot="progress-indicator"] {
-  background: var(--ui-destructive);
-}
-
-/* Command palette internal ui-sdk slots & custom scrollbar */
-.shoal-cmd [data-slot="command-empty"]:not(:empty) {
-  padding: 1.75rem 1rem 1.5rem;
-  color: var(--ui-muted-foreground);
-  text-align: center;
-}
-
-.shoal-cmd [data-slot="command-list"] {
-  max-height: min(22.5rem, calc(100dvh - 12rem));
-  padding: 0.375rem;
-  scrollbar-width: thin;
-  scrollbar-color: var(--ui-border) transparent;
-}
-
-.shoal-cmd [data-slot="command-list"]::-webkit-scrollbar {
-  width: 0.625rem;
-}
-
-.shoal-cmd [data-slot="command-list"]::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: 999px;
-  background: var(--ui-border);
-  background-clip: padding-box;
-}
-
-.shoal-cmd [data-slot="command-item"][data-highlighted] {
-  background: var(--shoal-selected);
-  color: var(--ui-foreground);
-  outline: none;
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ui-primary) 38%, var(--ui-border));
-}
-
-.shoal-cmd [data-slot="command-item"][data-highlighted] [data-slot="command-item-icon"] {
-  color: var(--ui-primary);
-}
-
-.shoal-cmd
-  [data-slot="command-item"]:is([data-status="downloading"], [data-status="initializing"])
-  :is([data-slot="command-item-icon"], .shoal-cmd-progress) {
-  color: var(--shoal-down);
-}
-
-.shoal-cmd
-  [data-slot="command-item"][data-status="seeding"]
-  :is([data-slot="command-item-icon"], .shoal-cmd-progress) {
-  color: var(--shoal-up);
-}
-
-.shoal-cmd
-  [data-slot="command-item"]:is([data-status="paused"], [data-status="completed"])
-  :is([data-slot="command-item-icon"], .shoal-cmd-progress) {
-  color: var(--shoal-paused);
-}
-
-.shoal-cmd
-  [data-slot="command-item"][data-status="error"]
-  :is([data-slot="command-item-icon"], .shoal-cmd-progress) {
-  color: var(--ui-destructive);
-}
-
-.shoal-cmd [data-slot="command-item-text"] mark {
-  background: none;
-  color: var(--ui-primary);
-  font-weight: 600;
-}
-
-/* Mobile viewport overrides for ui-sdk dialogs, tabs, toasts, and iOS input zoom */
 @media (max-width: 860px) {
-  /* iOS Safari zooms when a focused form control is smaller than 16px. */
-  :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="range"]) {
-    font-size: 1rem !important;
-  }
-
   :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]):not(
     [data-presentation="sheet"]
   ) {
@@ -291,14 +70,238 @@
     max-width: calc(100vw - 1rem);
     max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem);
   }
+}
 
-  [data-slot="tabs-tab"] {
-    height: 2.75rem;
+@layer components {
+  /* Brand logo swim animation */
+  .shoal-brand-mark[data-active="true"] .shoal-fish-big {
+    animation: shoal-swim 2.8s ease-in-out infinite;
   }
 
-  [data-slot="toast-region"] {
-    margin: 0.75rem;
-    margin-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  .shoal-brand-mark[data-active="true"] .shoal-fish-mini {
+    animation: shoal-swim 2.8s ease-in-out 0.35s infinite;
+  }
+
+  [data-slot="dialog-content"]:has(> form > [data-sticky]) {
+    padding-bottom: 0;
+  }
+
+  /* Controls: slimmer focus ring and tactile press response */
+  :where([data-slot], button, a, summary, select):focus-visible {
+    outline: 2px solid var(--ui-ring);
+    outline-offset: 2px;
+  }
+
+  :is(
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="drawer-content"],
+    [data-slot="command-input"]
+  ):focus-visible {
+    outline: none;
+  }
+
+  :is([data-slot="input"], [data-slot="textarea"], [data-slot="select-trigger"]):focus-visible {
+    outline-offset: -1px;
+  }
+
+  :is(
+    [data-slot="button"],
+    [data-slot="tooltip-trigger"],
+    [data-slot="menu-trigger"],
+    [data-slot="popover-trigger"],
+    [data-slot="dialog-close"],
+    [data-slot="alert-dialog-close"],
+    [data-slot="drawer-close"]
+  ) {
+    transition:
+      background-color 150ms var(--shoal-ease-out),
+      border-color 150ms var(--shoal-ease-out),
+      color 150ms var(--shoal-ease-out),
+      scale 120ms var(--shoal-ease-out);
+  }
+
+  :is(
+      [data-slot="button"],
+      [data-slot="tooltip-trigger"],
+      [data-slot="menu-trigger"],
+      [data-slot="popover-trigger"],
+      [data-slot="dialog-close"],
+      [data-slot="alert-dialog-close"],
+      [data-slot="drawer-close"]
+    ):active:not([data-disabled]) {
+    scale: 0.97;
+  }
+
+  /* Prevent sticky hover fills on touch devices for ui-sdk buttons without
+     painting an opaque background over transparent dialog/drawer close buttons. */
+  @media (hover: none) {
+    :is(
+        [data-slot="button"],
+        [data-slot="tooltip-trigger"],
+        [data-slot="menu-trigger"],
+        [data-slot="popover-trigger"],
+        [data-slot="alert-dialog-close"]
+      ):not([data-variant]):hover {
+      background: var(--ui-background);
+    }
+  }
+
+  /* Tabs & Toasts */
+  [data-slot="tabs-list"] {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  [data-slot="tabs-tab"] {
+    flex-shrink: 0;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  [data-slot="tabs-tab"]:focus-visible {
+    outline: 2px solid var(--ui-ring);
+    outline-offset: -2px;
+    border-radius: calc(var(--ui-radius) * 0.75);
+  }
+
+  [data-slot="toast"] {
+    transition:
+      opacity 200ms var(--shoal-ease-out),
+      translate 200ms var(--shoal-ease-out);
+  }
+
+  [data-slot="toast"]:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+    translate: 0 0.5rem;
+  }
+
+  [data-slot="toast"] :is([data-slot="toast-title"], [data-slot="toast-description"]) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  [data-slot="toast-description"] {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  /* Data-attribute slot tones for ui-sdk Meter & Progress */
+  [data-usage] [data-slot="meter-indicator"] {
+    background: var(--shoal-down);
+  }
+
+  [data-usage="high"] [data-slot="meter-indicator"] {
+    background: var(--shoal-paused);
+  }
+
+  [data-usage="critical"] [data-slot="meter-indicator"] {
+    background: var(--ui-destructive);
+  }
+
+  [data-tone="downloading"] [data-slot="progress-indicator"] {
+    background: var(--shoal-down);
+  }
+
+  [data-tone="seeding"] [data-slot="progress-indicator"] {
+    background: color-mix(in oklab, var(--shoal-up) 55%, var(--ui-muted));
+  }
+
+  [data-tone="paused"] [data-slot="progress-indicator"] {
+    background: var(--shoal-paused);
+  }
+
+  [data-tone="moving"] [data-slot="progress-indicator"] {
+    background: var(--shoal-move);
+  }
+
+  [data-tone="error"] [data-slot="progress-indicator"] {
+    background: var(--ui-destructive);
+  }
+
+  /* Command palette internal ui-sdk slots & custom scrollbar */
+  .shoal-cmd [data-slot="command-empty"]:not(:empty) {
+    padding: 1.75rem 1rem 1.5rem;
+    color: var(--ui-muted-foreground);
+    text-align: center;
+  }
+
+  .shoal-cmd [data-slot="command-list"] {
+    max-height: min(22.5rem, calc(100dvh - 12rem));
+    padding: 0.375rem;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ui-border) transparent;
+  }
+
+  .shoal-cmd [data-slot="command-list"]::-webkit-scrollbar {
+    width: 0.625rem;
+  }
+
+  .shoal-cmd [data-slot="command-list"]::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--ui-border);
+    background-clip: padding-box;
+  }
+
+  .shoal-cmd [data-slot="command-item"][data-highlighted] {
+    background: var(--shoal-selected);
+    color: var(--ui-foreground);
+    outline: none;
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ui-primary) 38%, var(--ui-border));
+  }
+
+  .shoal-cmd [data-slot="command-item"][data-highlighted] [data-slot="command-item-icon"] {
+    color: var(--ui-primary);
+  }
+
+  .shoal-cmd
+    [data-slot="command-item"]:is([data-status="downloading"], [data-status="initializing"])
+    :is([data-slot="command-item-icon"], .shoal-cmd-progress) {
+    color: var(--shoal-down);
+  }
+
+  .shoal-cmd
+    [data-slot="command-item"][data-status="seeding"]
+    :is([data-slot="command-item-icon"], .shoal-cmd-progress) {
+    color: var(--shoal-up);
+  }
+
+  .shoal-cmd
+    [data-slot="command-item"]:is([data-status="paused"], [data-status="completed"])
+    :is([data-slot="command-item-icon"], .shoal-cmd-progress) {
+    color: var(--shoal-paused);
+  }
+
+  .shoal-cmd
+    [data-slot="command-item"][data-status="error"]
+    :is([data-slot="command-item-icon"], .shoal-cmd-progress) {
+    color: var(--ui-destructive);
+  }
+
+  .shoal-cmd [data-slot="command-item-text"] mark {
+    background: none;
+    color: var(--ui-primary);
+    font-weight: 600;
+  }
+
+  /* Mobile viewport overrides for ui-sdk tabs, toasts, and iOS input zoom */
+  @media (max-width: 860px) {
+    /* iOS Safari zooms when a focused form control is smaller than 16px. */
+    :is(input, textarea, select):not([type="checkbox"], [type="radio"], [type="range"]) {
+      font-size: 1rem !important;
+    }
+
+    [data-slot="tabs-tab"] {
+      height: 2.75rem;
+    }
+
+    [data-slot="toast-region"] {
+      margin: 0.75rem;
+      margin-bottom: calc(0.75rem + env(safe-area-inset-bottom));
+    }
   }
 }
 

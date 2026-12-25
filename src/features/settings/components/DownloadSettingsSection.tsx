@@ -274,10 +274,7 @@ export function DownloadSettingsSection(props: DownloadSettingsSectionProps) {
           </Field>
         </div>
 
-        <div
-          class="sticky bottom-0 z-[1] -mx-6 mt-auto px-6 py-3 border-t border-border bg-background flex items-center justify-end gap-2 max-[640px]:flex-wrap max-[640px]:[&>[data-slot=button]]:flex-auto max-[640px]:[&>[data-slot=dialog-close]]:flex-auto max-[640px]:[&_[data-slot=button]]:h-11 max-[640px]:[&_[data-slot=dialog-close]]:h-11"
-          data-sticky=""
-        >
+        <div class="sticky bottom-0 z-[1] -mx-6 mt-auto px-6 py-3 border-t border-border bg-background flex items-center justify-end gap-2 max-[640px]:flex-wrap max-[640px]:[&>[data-slot=button]]:flex-auto max-[640px]:[&>[data-slot=dialog-close]]:flex-auto max-[640px]:[&_[data-slot=button]]:h-11 max-[640px]:[&_[data-slot=dialog-close]]:h-11">
           <DialogClose>Cancel</DialogClose>
           <Button type="submit" data-variant="solid" disabled={saving()}>
             {saving() ? "Saving…" : willRestart() ? "Save & Restart rqbit" : "Save"}

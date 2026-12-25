@@ -148,7 +148,7 @@ export function MobileNavDrawer(props: MobileNavDrawerProps) {
               onClick={openSettings}
               title="Connection & server settings"
             >
-              <span class="size-[0.4375rem] rounded-full bg-muted-foreground shrink-0 group-data-[status=connected]:bg-up group-data-[status=demo]:bg-down group-data-[status=error]:bg-destructive" />
+              <span class="size-[0.4375rem] rounded-full bg-muted-foreground shrink-0 group-data-[status=connected]:bg-up group-data-[status=error]:bg-destructive" />
               <span class="truncate">{connLabel()}</span>
             </button>
             <DrawerClose
@@ -175,6 +175,7 @@ export function MobileNavDrawer(props: MobileNavDrawerProps) {
                     type="button"
                     class={MOBILE_NAV_ITEM_CLASS}
                     data-active={active() ? "true" : "false"}
+                    aria-current={active() ? "page" : undefined}
                     onClick={() => selectStatus(item.id)}
                   >
                     <span class="inline-flex items-center justify-center size-4 text-muted-foreground shrink-0 group-data-[active=true]:text-primary">
@@ -201,6 +202,7 @@ export function MobileNavDrawer(props: MobileNavDrawerProps) {
                     type="button"
                     class={MOBILE_NAV_ITEM_CLASS}
                     data-active={active() ? "true" : "false"}
+                    aria-current={active() ? "page" : undefined}
                     title={
                       tag.autoMoveOnComplete
                         ? `Auto-moves finished torrents to ${tag.targetFolder}`

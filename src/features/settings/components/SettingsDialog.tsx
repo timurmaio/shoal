@@ -12,6 +12,7 @@ import { Switch, SwitchThumb } from "@ui-sdk/solid/switch"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { DialogHeader } from "../../../shared/components/DialogHeader"
 import type { JSONLogLine } from "../../../shared/types/rqbit"
+import type { SettingsTab } from "../../../shared/types/shoal"
 import { formatRelativeTime } from "../../../shared/utils/format"
 import type { ShoalStore } from "../../../state/store"
 import { DownloadSettingsSection } from "./DownloadSettingsSection"
@@ -27,8 +28,6 @@ interface LogEntry {
   raw: string
   parsed: JSONLogLine
 }
-
-type SettingsTab = "downloads" | "engine" | "watch" | "connection" | "diagnostics"
 
 const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "downloads", label: "Downloads" },
@@ -88,7 +87,13 @@ export function SettingsDialog(props: SettingsDialogProps) {
         )
         setUseProxy(s.useProxy)
         setPollIntervalMs(String(s.pollIntervalMs))
-        setActiveTab(props.store.connectionStatus() === "error" ? "connection" : "downloads")
+        const requestedTab = props.store.settingsInitialTab()
+        setActiveTab(
+          requestedTab ?? (props.store.connectionStatus() === "error" ? "connection" : "downloads")
+        )
+        if (requestedTab !== null) {
+          props.store.setSettingsInitialTab(null)
+        }
         setWatchDirty(false)
         const watch = props.store.watchStatus()
         if (watch) applyWatchForm(watch.config)
@@ -348,7 +353,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </SegmentedControl>
                 </Field>
 
-                <div class={STICKY_FOOTER_CLASS} data-sticky="">
+                <div class={STICKY_FOOTER_CLASS}>
                   <DialogClose>Cancel</DialogClose>
                   <Button type="submit" data-variant="solid">
                     Save
@@ -591,7 +596,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </Show>
                 </div>
 
-                <div class={STICKY_FOOTER_CLASS} data-sticky="">
+                <div class={STICKY_FOOTER_CLASS}>
                   <Button
                     type="button"
                     disabled={watchScanning()}
