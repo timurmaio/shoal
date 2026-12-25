@@ -1,7 +1,9 @@
-@layer theme, base, ui-sdk, components, utilities;
-@import "tailwindcss";
+/* ui-sdk runtime CSS is prepended into @layer ui-sdk, which becomes the
+   weakest layer. Keep behavioral rules there, and put web.css in Tailwind's
+   components layer so Preflight cannot wipe padding, borders, or backgrounds. */
 @import "@ui-sdk/core/layer.css";
-@import "@ui-sdk/core/web.css";
+@import "tailwindcss";
+@import "@ui-sdk/core/web.css" layer(components);
 
 @theme inline {
   --color-background: var(--ui-background);
