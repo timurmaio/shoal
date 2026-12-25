@@ -1,5 +1,4 @@
 import { For, Show } from "solid-js"
-import { Button } from "@ui-sdk/solid/button"
 import { Checkbox, CheckboxIndicator } from "@ui-sdk/solid/checkbox"
 import {
   Menu,
@@ -117,7 +116,7 @@ export function TorrentRow(props: TorrentRowProps) {
 
   return (
     <div
-      class="shoal-torrent-card"
+      class="shrink-0 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.5 px-3.5 py-3 rounded-ui border border-border bg-surface transition-[border-color,background-color] duration-150 ease-shoal cursor-pointer hover:border-input hover:bg-hover data-[selected=true]:bg-selected data-[selected=true]:border-[color-mix(in_oklab,var(--ui-primary)_45%,var(--ui-border))] data-[inspected=true]:shadow-[inset_0_0_0_1px_var(--ui-primary)] data-[inspected=true]:border-primary data-[moving=true]:border-move data-[moving=true]:bg-[color-mix(in_oklab,var(--shoal-move)_7%,var(--shoal-surface))] max-[640px]:items-start max-[640px]:gap-3 max-[640px]:p-3"
       data-selected={isSelected() ? "true" : "false"}
       data-inspected={isInspected() ? "true" : "false"}
       data-moving={isMoving() ? "true" : "false"}
@@ -128,7 +127,10 @@ export function TorrentRow(props: TorrentRowProps) {
       }}
       onClick={() => props.store.setInspectedId(t().id)}
     >
-      <div class="shoal-torrent-left" onClick={(e) => e.stopPropagation()}>
+      <div
+        class="flex items-center gap-2.5 max-[640px]:flex-col max-[640px]:gap-3 max-[640px]:pt-0.5"
+        onClick={(e) => e.stopPropagation()}
+      >
         <Checkbox
           aria-label={`Select ${t().name || t().info_hash}`}
           checked={isSelected()}
@@ -137,9 +139,12 @@ export function TorrentRow(props: TorrentRowProps) {
           <CheckboxIndicator />
         </Checkbox>
 
-        <div class="shoal-state-badge" data-state={status()}>
+        <div
+          class="inline-flex items-center justify-center size-[1.875rem] rounded-ui border border-border bg-background text-muted-foreground shrink-0 data-[state=downloading]:text-down data-[state=downloading]:border-[color-mix(in_oklab,var(--shoal-down)_35%,var(--ui-border))] data-[state=downloading]:bg-[color-mix(in_oklab,var(--shoal-down)_10%,var(--ui-background))] data-[state=seeding]:text-up data-[state=seeding]:border-[color-mix(in_oklab,var(--shoal-up)_35%,var(--ui-border))] data-[state=seeding]:bg-[color-mix(in_oklab,var(--shoal-up)_10%,var(--ui-background))] data-[state=paused]:text-paused data-[state=paused]:border-[color-mix(in_oklab,var(--shoal-paused)_35%,var(--ui-border))] data-[state=paused]:bg-[color-mix(in_oklab,var(--shoal-paused)_10%,var(--ui-background))] data-[state=moving]:text-move data-[state=moving]:border-[color-mix(in_oklab,var(--shoal-move)_40%,var(--ui-border))] data-[state=moving]:bg-[color-mix(in_oklab,var(--shoal-move)_12%,var(--ui-background))] data-[state=error]:text-destructive data-[state=error]:border-[color-mix(in_oklab,var(--ui-destructive)_40%,var(--ui-border))] data-[state=error]:bg-[color-mix(in_oklab,var(--ui-destructive)_10%,var(--ui-background))]"
+          data-state={status()}
+        >
           <Show when={status() === "moving" || status() === "initializing"}>
-            <IconLoader class="shoal-spin" width={15} height={15} />
+            <IconLoader class="animate-spin" width={15} height={15} />
           </Show>
           <Show when={status() === "downloading"}>
             <IconDownload width={15} height={15} />
@@ -159,9 +164,14 @@ export function TorrentRow(props: TorrentRowProps) {
         </div>
       </div>
 
-      <div class="shoal-torrent-body">
-        <div class="shoal-torrent-top">
-          <span class="shoal-torrent-name" dir="auto" title={t().name || t().info_hash}>
+      <div class="flex flex-col gap-1.5 min-w-0">
+        <div class="flex items-center gap-2 min-w-0 min-h-5 max-[640px]:flex-wrap max-[640px]:gap-y-1.5">
+          {/* <wbr> breaks lines even under nowrap, so it only applies when mobile wraps to 2 lines. */}
+          <span
+            class="text-sm font-semibold tracking-[-0.01em] truncate min-w-0 text-left [&_wbr]:hidden max-[640px]:line-clamp-2 max-[640px]:basis-full max-[640px]:whitespace-normal max-[640px]:[overflow-wrap:anywhere] max-[640px]:[&_wbr]:inline"
+            dir="auto"
+            title={t().name || t().info_hash}
+          >
             <BreakableName name={t().name || t().info_hash} />
           </span>
 
@@ -170,17 +180,20 @@ export function TorrentRow(props: TorrentRowProps) {
           <Show when={willAutoMove()}>
             {(tag) => (
               <span
-                class="shoal-automove-chip"
+                class="shrink-0 max-w-56 inline-flex items-center gap-1 px-[0.4rem] py-[0.0625rem] rounded-ui font-mono text-[0.6875rem] text-move bg-[color-mix(in_oklab,var(--shoal-move)_10%,var(--ui-background))] border border-[color-mix(in_oklab,var(--shoal-move)_28%,var(--ui-border))] whitespace-nowrap max-[640px]:hidden"
                 title={`Moves to ${tag().targetFolder} when finished`}
               >
                 <IconSparkleMove width={11} height={11} />
-                <span class="shoal-truncate">{shortFolder(tag().targetFolder)}</span>
+                <span class="min-w-0 truncate">{shortFolder(tag().targetFolder)}</span>
               </span>
             )}
           </Show>
         </div>
 
-        <div class="shoal-progress-wrap" data-tone={progressTone(status())}>
+        <div
+          class="flex items-center gap-2.5 max-[640px]:gap-2 [&_[data-slot=progress]]:min-w-0 [&_[data-slot=progress]]:gap-0 [&_[data-slot=progress-track]]:h-1.5 [&_[data-slot=progress-track]]:rounded-full"
+          data-tone={progressTone(status())}
+        >
           <Progress
             aria-label={`Download progress for ${t().name || t().info_hash}`}
             value={isMoving() ? null : pct()}
@@ -190,13 +203,13 @@ export function TorrentRow(props: TorrentRowProps) {
               <ProgressIndicator />
             </ProgressTrack>
           </Progress>
-          <span class="shoal-progress-pct mono">
+          <span class="shrink-0 w-[6ch] text-xs text-end whitespace-nowrap font-mono tabular-nums">
             {isMoving() ? "Moving" : `${pct().toFixed(pct() >= 100 ? 0 : 1)}%`}
           </span>
         </div>
 
-        <div class="shoal-torrent-meta">
-          <span class="shoal-meta-item shoal-meta-size mono">
+        <div class="flex items-center flex-wrap gap-x-3.5 gap-y-1.5 max-[640px]:gap-x-2 max-[640px]:gap-y-1 text-xs text-muted-foreground">
+          <span class="inline-flex items-center gap-1 whitespace-nowrap font-mono tabular-nums max-[640px]:flex-[1_1_55%]">
             {t().stats?.finished
               ? formatBytes(t().stats?.total_bytes || 0)
               : `${formatBytes(t().stats?.progress_bytes || 0)} / ${formatBytes(t().stats?.total_bytes || 0)}`}
@@ -206,7 +219,7 @@ export function TorrentRow(props: TorrentRowProps) {
               speed is above zero, so the row doesn't reflow on every poll. */}
           <Show when={status() === "downloading"}>
             <span
-              class="shoal-meta-item shoal-meta-speed mono"
+              class="inline-flex items-center gap-1 whitespace-nowrap min-w-[11ch] font-mono tabular-nums data-[emphasis=down]:text-down data-[emphasis=down]:font-medium max-[640px]:order-2 max-[640px]:flex-[0_0_calc(50%-0.25rem)]"
               data-emphasis={downMbps() > 0.001 ? "down" : undefined}
             >
               ↓ {formatSpeedMbps(downMbps())}
@@ -215,7 +228,7 @@ export function TorrentRow(props: TorrentRowProps) {
 
           <Show when={status() === "downloading" || status() === "seeding"}>
             <span
-              class="shoal-meta-item shoal-meta-speed mono"
+              class="inline-flex items-center gap-1 whitespace-nowrap min-w-[11ch] font-mono tabular-nums data-[emphasis=up]:text-up data-[emphasis=up]:font-medium max-[640px]:order-2 max-[640px]:flex-[0_0_calc(50%-0.25rem)]"
               data-emphasis={upMbps() > 0.001 ? "up" : undefined}
             >
               ↑ {formatSpeedMbps(upMbps())}
@@ -224,7 +237,10 @@ export function TorrentRow(props: TorrentRowProps) {
 
           <Show when={t().stats?.live?.snapshot.peer_stats}>
             {(peers) => (
-              <span class="shoal-meta-item shoal-meta-peers mono" title="Connected / seen peers">
+              <span
+                class="inline-flex items-center gap-1 whitespace-nowrap min-w-[8ch] font-mono tabular-nums max-[640px]:order-3 max-[640px]:flex-[0_0_calc(50%-0.25rem)]"
+                title="Connected / seen peers"
+              >
                 <IconUsers width={12} height={12} />
                 <span>
                   {peers().live}/{peers().seen}
@@ -233,28 +249,39 @@ export function TorrentRow(props: TorrentRowProps) {
             )}
           </Show>
 
-          <span class="shoal-meta-item shoal-meta-shrink" title={t().output_folder}>
+          <span
+            class="inline-flex items-center gap-1 whitespace-nowrap flex-[0_1_auto] min-w-0 max-w-full [&_svg]:shrink-0 max-[640px]:order-4 max-[640px]:flex-[1_1_30%]"
+            title={t().output_folder}
+          >
             <IconFolder width={12} height={12} />
-            <span class="shoal-meta-folder">{shortFolder(t().output_folder)}</span>
+            <span class="max-w-72 max-[640px]:max-w-full truncate font-mono text-[0.6875rem]">
+              {shortFolder(t().output_folder)}
+            </span>
           </span>
 
           <Show when={status() === "downloading"}>
-            <span class="shoal-meta-item shoal-meta-eta mono">
+            <span class="inline-flex items-center gap-1 whitespace-nowrap ms-auto font-mono tabular-nums max-[640px]:order-1">
               ETA {formatEta(t().stats?.live?.time_remaining?.duration?.secs)}
             </span>
           </Show>
 
           <Show when={t().stats?.error}>
             {(err) => (
-              <span class="shoal-meta-item shoal-meta-shrink" data-emphasis="error" title={err()}>
-                <span class="shoal-truncate">{err()}</span>
+              <span
+                class="inline-flex items-center gap-1 whitespace-nowrap flex-[0_1_auto] min-w-0 max-w-full [&_svg]:shrink-0 text-destructive font-medium max-[640px]:order-5 max-[640px]:basis-full"
+                title={err()}
+              >
+                <span class="min-w-0 truncate">{err()}</span>
               </span>
             )}
           </Show>
         </div>
       </div>
 
-      <div class="shoal-torrent-actions" onClick={(e) => e.stopPropagation()}>
+      <div
+        class="flex items-center gap-1 shrink-0 max-[860px]:[&_[data-slot=tooltip-trigger]]:size-11 max-[860px]:[&_[data-slot=tooltip-trigger]]:p-0 max-[860px]:[&_[data-slot=menu-trigger]]:size-11 max-[860px]:[&_[data-slot=menu-trigger]]:p-0 max-[640px]:flex-col max-[640px]:-mt-1 max-[640px]:-me-1"
+        onClick={(e) => e.stopPropagation()}
+      >
         <Tooltip>
           <TooltipTrigger
             aria-label={isRunning() ? "Pause torrent" : "Start torrent"}
@@ -275,7 +302,7 @@ export function TorrentRow(props: TorrentRowProps) {
 
         <Tooltip>
           <TooltipTrigger
-            class="shoal-row-move"
+            class="max-[640px]:hidden"
             aria-label="Move torrent folder"
             disabled={isMoving()}
             onClick={() => props.store.setMoveTargetIds([t().id])}
@@ -313,8 +340,8 @@ export function TorrentRow(props: TorrentRowProps) {
                       >
                         <MenuItemIndicator />
                         <span
-                          class="shoal-tag-dot"
-                          style={{ background: tag.color, "margin-inline-end": "0.35rem" }}
+                          class="size-[0.5625rem] rounded-full shrink-0 me-[0.35rem]"
+                          style={{ background: tag.color }}
                         />
                         <span>{tag.name}</span>
                       </MenuCheckboxItem>
@@ -337,7 +364,7 @@ export function TorrentRow(props: TorrentRowProps) {
             <MenuSeparator />
 
             <MenuItem value="forget">Remove (Keep Files)</MenuItem>
-            <MenuItem value="delete" style={{ color: "var(--ui-destructive)" }}>
+            <MenuItem value="delete" class="text-destructive">
               Delete with Files…
             </MenuItem>
           </MenuContent>

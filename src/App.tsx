@@ -215,32 +215,36 @@ export function App() {
   }
 
   return (
-    <div class="shoal-shell">
+    <div class="grid grid-cols-[16.5rem_minmax(0,1fr)] max-[860px]:grid-cols-[minmax(0,1fr)] h-dvh w-full bg-background text-foreground overflow-hidden">
       <Sidebar store={store} />
 
-      <main class="shoal-main">
+      <main class="flex flex-col min-w-0 min-h-0 h-full bg-background">
         <Topbar store={store} onSearchRef={(el) => (searchEl = el)} />
 
         <Show when={store.connectionStatus() === "error"}>
-          <div class="shoal-subbar" data-tone="error">
-            <div class="shoal-subbar-left">
+          <div
+            class="flex items-center justify-between gap-3 px-5 py-2 border-b border-border bg-muted text-xs shrink-0 data-[tone=error]:bg-[color-mix(in_oklab,var(--ui-destructive)_10%,var(--ui-background))] data-[tone=error]:border-b-[color-mix(in_oklab,var(--ui-destructive)_30%,var(--ui-border))] max-[860px]:ps-[max(0.75rem,env(safe-area-inset-left))] max-[860px]:pe-[max(0.75rem,env(safe-area-inset-right))] [&_[data-slot=button]]:h-7 [&_[data-slot=button]]:px-2.5 [&_[data-slot=button]]:text-xs max-[860px]:[&_[data-slot=button]]:h-9"
+            data-tone="error"
+          >
+            <div class="flex items-center gap-2.5 min-w-0 [&>strong]:shrink-0">
               <strong>Can't reach rqbit</strong>
-              <span class="shoal-truncate" title={store.connectionError() ?? undefined}>
+              <span class="min-w-0 truncate" title={store.connectionError() ?? undefined}>
                 {store.connectionError() || store.settings().rqbitUrl}
               </span>
             </div>
-            <div class="shoal-subbar-right">
+            <div class="flex items-center gap-1.5 shrink-0">
               <Button onClick={() => void store.refreshNow()}>Retry</Button>
               <Button onClick={() => store.setSettingsOpen(true)}>Settings</Button>
             </div>
           </div>
         </Show>
 
+        {/* Fixed height so bulk actions replace the title without shifting the list. */}
         <div
-          class="shoal-list-header"
+          class="flex items-center justify-between gap-3 h-11 max-[860px]:h-12 px-5 border-b border-border bg-background text-xs text-muted-foreground shrink-0 data-[bulk=true]:bg-selected max-[860px]:ps-[max(0.75rem,env(safe-area-inset-left))] max-[860px]:pe-[max(0.75rem,env(safe-area-inset-right))] [&_[data-slot=button]]:h-7 [&_[data-slot=button]]:px-2.5 [&_[data-slot=button]]:text-xs max-[860px]:[&_[data-slot=button]]:h-9 max-[640px]:data-[bulk=true]:[&_[data-slot=button]]:w-10 max-[640px]:data-[bulk=true]:[&_[data-slot=button]]:p-0 max-[640px]:data-[bulk=true]:[&_[data-slot=button]_span]:hidden"
           data-bulk={store.selectedIds().length > 0 ? "true" : "false"}
         >
-          <div class="shoal-list-header-left">
+          <div class="flex items-center gap-2.5 min-w-0">
             <Checkbox
               aria-label="Select all visible torrents"
               checked={someVisibleSelected() ? "indeterminate" : allVisibleSelected()}
@@ -252,23 +256,33 @@ export function App() {
             <Show
               when={store.selectedIds().length === 0}
               fallback={
-                <span class="shoal-list-title tabular">{store.selectedIds().length} selected</span>
+                <span class="text-[0.8125rem] font-semibold text-foreground whitespace-nowrap tabular-nums">
+                  {store.selectedIds().length} selected
+                </span>
               }
             >
               <Show
                 when={activeTag()}
                 fallback={
-                  <span class="shoal-list-title">{STATUS_LABELS[store.statusFilter()]}</span>
+                  <span class="text-[0.8125rem] font-semibold text-foreground whitespace-nowrap">
+                    {STATUS_LABELS[store.statusFilter()]}
+                  </span>
                 }
               >
                 {(tag) => (
                   <>
-                    <span class="shoal-tag-dot" style={{ background: tag().color }} />
-                    <span class="shoal-list-title shoal-truncate" title={tag().name}>
+                    <span
+                      class="size-[0.5625rem] rounded-full shrink-0"
+                      style={{ background: tag().color }}
+                    />
+                    <span
+                      class="text-[0.8125rem] font-semibold text-foreground min-w-0 truncate"
+                      title={tag().name}
+                    >
                       {tag().name}
                     </span>
                     <span
-                      class="shoal-path shoal-list-path"
+                      class="inline-flex items-center gap-[0.3rem] min-w-0 max-w-96 font-mono text-[0.6875rem] text-muted-foreground [&>svg]:shrink-0 [&>svg]:text-move"
                       title={
                         tag().autoMoveOnComplete
                           ? `Finished torrents move to ${tag().targetFolder}`
@@ -278,12 +292,12 @@ export function App() {
                       <Show when={tag().autoMoveOnComplete}>
                         <IconSparkleMove width={11} height={11} />
                       </Show>
-                      <span>{tag().targetFolder}</span>
+                      <span class="min-w-0 truncate">{tag().targetFolder}</span>
                     </span>
                   </>
                 )}
               </Show>
-              <span class="shoal-list-count tabular">
+              <span class="shrink-0 tabular-nums">
                 {store.filteredTorrents().length}
                 {store.filteredTorrents().length !== store.torrents().length
                   ? ` of ${store.torrents().length}`
@@ -292,7 +306,7 @@ export function App() {
             </Show>
           </div>
 
-          <div class="shoal-list-header-right">
+          <div class="flex items-center gap-1.5 shrink-0">
             <Show
               when={store.selectedIds().length > 0}
               fallback={
@@ -300,7 +314,7 @@ export function App() {
                   {(tag) => (
                     <button
                       type="button"
-                      class="shoal-text-btn"
+                      class="shrink-0 px-1 py-0.5 border-0 rounded-[calc(var(--ui-radius)*0.75)] bg-transparent text-primary text-xs font-medium cursor-pointer hover:underline hover:underline-offset-[0.1875rem]"
                       onClick={() => {
                         store.setEditingTagId(tag().id)
                         store.setTagManagerOpen(true)
@@ -342,26 +356,26 @@ export function App() {
           </div>
         </div>
 
-        <div class="shoal-list-scroll">
+        <div class="flex-1 min-h-0 overflow-y-auto px-5 pt-3 pb-8 flex flex-col gap-2 [scrollbar-gutter:stable] max-[860px]:pt-3 max-[860px]:pe-[max(0.75rem,env(safe-area-inset-right))] max-[860px]:pb-[calc(1.5rem+env(safe-area-inset-bottom))] max-[860px]:ps-[max(0.75rem,env(safe-area-inset-left))] max-[860px]:overscroll-contain max-[640px]:gap-2.5">
           <Show
             when={store.filteredTorrents().length > 0}
             fallback={
               <div
-                class="shoal-empty"
+                class="m-auto max-w-md px-6 py-10 text-center flex flex-col items-center gap-3 data-[pending=true]:invisible"
                 data-pending={store.connectionStatus() === "connecting" ? "true" : "false"}
               >
-                <div class="shoal-empty-icon">
+                <div class="size-12 rounded-[calc(var(--ui-radius)*1.5)] border border-dashed border-input bg-surface text-primary inline-flex items-center justify-center">
                   <ShoalMark width={34} height={34} />
                 </div>
-                <h3>
+                <h3 class="m-0 text-[0.9375rem] font-semibold">
                   {store.torrents().length === 0 ? "Your shoal is calm" : "No matching torrents"}
                 </h3>
-                <p>
+                <p class="m-0 text-muted-foreground text-[0.8125rem]">
                   {store.torrents().length === 0
                     ? "Drop .torrent files anywhere in this window, paste a magnet link, or add one by hand."
                     : "Nothing matches the current search or filter."}
                 </p>
-                <div class="shoal-empty-actions">
+                <div class="flex flex-wrap justify-center gap-2 mt-1">
                   <Show
                     when={
                       store.searchQuery() || store.activeTagId() || store.statusFilter() !== "all"
@@ -411,18 +425,20 @@ export function App() {
 
       {/* Full-window drag-and-drop curtain with tag quick-targets */}
       <Show when={fileDragActive()}>
-        <div class="shoal-drop-curtain">
-          <div class="shoal-drop-card">
-            <div class="shoal-empty-icon">
+        <div class="fixed inset-0 z-[80] bg-[color-mix(in_oklab,var(--ui-background)_84%,transparent)] backdrop-blur-sm flex items-center justify-center p-8">
+          <div class="w-[min(36rem,100%)] p-9 rounded-[calc(var(--ui-radius)*2)] border-2 border-dashed border-primary bg-surface shadow-ui flex flex-col items-center gap-4 text-center">
+            <div class="size-12 rounded-[calc(var(--ui-radius)*1.5)] border border-dashed border-input bg-surface text-primary inline-flex items-center justify-center">
               <IconDownload width={24} height={24} />
             </div>
-            <h2>Drop to add</h2>
-            <p>Release anywhere, or on a tag to use its folder.</p>
-            <div class="shoal-drop-tag-grid">
+            <h2 class="m-0 text-lg font-semibold">Drop to add</h2>
+            <p class="m-0 text-muted-foreground">
+              Release anywhere, or on a tag to use its folder.
+            </p>
+            <div class="flex flex-wrap justify-center gap-2 mt-2 w-full">
               <For each={store.tags()}>
                 {(tag) => (
                   <div
-                    class="shoal-drop-tag-zone"
+                    class="min-w-0 max-w-56 inline-flex items-center gap-[0.4rem] px-3.5 py-2 rounded-ui border border-dashed border-[color-mix(in_oklab,var(--tag-color,var(--ui-primary))_55%,var(--ui-border))] bg-[color-mix(in_oklab,var(--tag-color,var(--ui-primary))_10%,var(--ui-background))] text-foreground text-[0.8125rem] font-medium transition-[transform,background-color] duration-150 ease-shoal motion-reduce:transition-[background-color,border-color] motion-reduce:transform-none data-[over=true]:border-solid data-[over=true]:border-[var(--tag-color,var(--ui-primary))] data-[over=true]:bg-[color-mix(in_oklab,var(--tag-color,var(--ui-primary))_22%,var(--ui-background))] data-[over=true]:scale-[1.03]"
                     style={{ "--tag-color": tag.color }}
                     data-over={curtainHoverTagId() === tag.id ? "true" : "false"}
                     onDragEnter={() => setCurtainHoverTagId(tag.id)}
@@ -435,7 +451,7 @@ export function App() {
                     }}
                   >
                     <IconTag width={14} height={14} />
-                    <span class="shoal-truncate">{tag.name}</span>
+                    <span class="min-w-0 truncate">{tag.name}</span>
                   </div>
                 )}
               </For>

@@ -40,6 +40,11 @@ const TABS: Array<{ id: SettingsTab; label: string }> = [
 
 const MAX_LOG_LINES = 400
 
+const INLINE_SWITCH_CLASS =
+  "flex items-center justify-between gap-3 px-3 py-2.5 border border-border rounded-ui bg-surface [&>[data-slot=switch]]:shrink-0"
+const STICKY_FOOTER_CLASS =
+  "sticky bottom-0 z-[1] -mx-6 mt-auto px-6 py-3 border-t border-border bg-background flex items-center justify-end gap-2 max-[640px]:flex-wrap max-[640px]:[&>[data-slot=button]]:flex-auto max-[640px]:[&>[data-slot=dialog-close]]:flex-auto max-[640px]:[&_[data-slot=button]]:h-11 max-[640px]:[&_[data-slot=dialog-close]]:h-11"
+
 export function SettingsDialog(props: SettingsDialogProps) {
   const [activeTab, setActiveTab] = createSignal<SettingsTab>("downloads")
   const [rqbitUrl, setRqbitUrl] = createSignal("")
@@ -226,14 +231,19 @@ export function SettingsDialog(props: SettingsDialogProps) {
         onOpenChange={(open) => props.store.setSettingsOpen(open)}
       >
         <DialogBackdrop />
-        <DialogContent class="shoal-dialog-wide shoal-settings-dialog" initialFocus="content">
+        {/* Settings keeps one size on every tab so switching tabs never shifts the dialog. */}
+        <DialogContent
+          class="w-[min(36rem,calc(100%-2rem))] h-[min(40rem,calc(100dvh-2rem))] max-[860px]:h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-1rem)] gap-3 p-0 overflow-hidden"
+          initialFocus="content"
+        >
           <DialogHeader
+            class="px-6 pt-5"
             title="Settings"
             description="Where torrents are saved, how rqbit runs, and what it reports."
           />
 
           <Tabs
-            class="shoal-settings-tabs"
+            class="flex-1 min-h-0 [&>[data-slot=tabs-list]]:shrink-0 [&>[data-slot=tabs-list]]:px-3 [&>[data-slot=tabs-panel]:not([hidden])]:flex-1 [&>[data-slot=tabs-panel]:not([hidden])]:min-h-0 [&>[data-slot=tabs-panel]:not([hidden])]:px-6 [&>[data-slot=tabs-panel]:not([hidden])]:pt-[1.125rem] [&>[data-slot=tabs-panel]:not([hidden])]:pb-0 [&>[data-slot=tabs-panel]:not([hidden])]:overflow-y-auto [&>[data-slot=tabs-panel]:not([hidden])]:overscroll-contain [&>[data-slot=tabs-panel]>form]:min-h-full"
             value={activeTab()}
             onValueChange={(val) => {
               const next = TABS.find((tab) => tab.id === val)
@@ -253,24 +263,24 @@ export function SettingsDialog(props: SettingsDialogProps) {
             </TabsPanel>
 
             <TabsPanel value="connection">
-              <form class="shoal-form-stack" onSubmit={handleSave}>
+              <form class="flex flex-col gap-3.5" onSubmit={handleSave}>
                 <Show when={props.store.managedEngine()}>
-                  <p class="shoal-note">
+                  <p class="m-0 px-3 py-2 rounded-ui bg-muted text-muted-foreground text-xs leading-[1.45]">
                     Shoal runs rqbit for you on this server, so there is nothing to set up here.
                   </p>
                 </Show>
 
                 <details
-                  class="shoal-details"
+                  class="border border-border rounded-ui bg-surface"
                   open={serverDetailsOpen()}
                   onToggle={(e) => setServerDetailsOpen(e.currentTarget.open)}
                 >
-                  <summary>
+                  <summary class="px-3 py-2.5 rounded-ui text-[0.8125rem] font-medium cursor-pointer select-none">
                     {props.store.managedEngine()
                       ? "Use a different rqbit server"
                       : "rqbit server"}
                   </summary>
-                  <div class="shoal-form-stack">
+                  <div class="flex flex-col gap-3.5 px-3 pt-1 pb-3">
                     <Field>
                       <FieldLabel>Server URL</FieldLabel>
                       <Input
@@ -281,7 +291,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         onInput={(e) => setRqbitUrl(e.currentTarget.value)}
                       />
                     </Field>
-                    <div class="shoal-field-pair">
+                    <div class="grid grid-cols-2 gap-2.5">
                       <Field>
                         <FieldLabel>Username</FieldLabel>
                         <Input
@@ -302,10 +312,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         />
                       </Field>
                     </div>
-                    <div class="shoal-inline-switch">
-                      <div class="shoal-inline-switch-text">
-                        <span class="shoal-inline-switch-title">Connect through Shoal</span>
-                        <span class="shoal-inline-switch-desc">
+                    <div class={INLINE_SWITCH_CLASS}>
+                      <div class="flex flex-col gap-0.5 min-w-0 [overflow-wrap:anywhere]">
+                        <span class="font-medium text-[0.8125rem]">Connect through Shoal</span>
+                        <span class="text-xs text-muted-foreground">
                           {props.store.companionAvailable()
                             ? "Recommended. Turn off only if this browser should reach rqbit directly."
                             : "The Shoal server isn't responding, so this browser connects directly."}
@@ -338,7 +348,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </SegmentedControl>
                 </Field>
 
-                <div class="shoal-dialog-footer" data-sticky>
+                <div class={STICKY_FOOTER_CLASS} data-sticky="">
                   <DialogClose>Cancel</DialogClose>
                   <Button type="submit" data-variant="solid">
                     Save
@@ -347,7 +357,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               </form>
             </TabsPanel>
 
-            <TabsPanel value="engine" class="shoal-settings-panel-padded">
+            <TabsPanel value="engine" class="[&:not([hidden])]:pb-6!">
               <EngineSettingsSection
                 active={props.store.settingsOpen() && activeTab() === "engine"}
                 onEditDownloadFolder={() => setActiveTab("downloads")}
@@ -356,31 +366,33 @@ export function SettingsDialog(props: SettingsDialogProps) {
               />
             </TabsPanel>
 
-            <TabsPanel value="diagnostics" class="shoal-settings-panel-padded">
-              <div class="shoal-form-stack">
+            <TabsPanel value="diagnostics" class="[&:not([hidden])]:pb-6!">
+              <div class="flex flex-col gap-3.5">
                 <Show
                   when={props.store.dhtStats()}
                   fallback={
-                    <div class="shoal-stat-card">
-                      <span class="shoal-stat-label">DHT</span>
-                      <span style={{ color: "var(--ui-muted-foreground)", "font-size": "0.75rem" }}>
+                    <div class="px-3 py-2.5 rounded-ui border border-border bg-surface flex flex-col gap-0.5">
+                      <span class="text-[0.6875rem] text-muted-foreground">DHT</span>
+                      <span class="text-muted-foreground text-xs">
                         Not available. DHT may be turned off in rqbit.
                       </span>
                     </div>
                   }
                 >
                   {(dht) => (
-                    <div class="shoal-kv-grid">
-                      <div class="shoal-stat-card">
-                        <span class="shoal-stat-label">DHT nodes</span>
-                        <span class="shoal-stat-value">
+                    <div class="grid grid-cols-2 gap-2.5">
+                      <div class="px-3 py-2.5 rounded-ui border border-border bg-surface flex flex-col gap-0.5">
+                        <span class="text-[0.6875rem] text-muted-foreground">DHT nodes</span>
+                        <span class="font-mono text-sm font-semibold tabular-nums truncate">
                           {dht().routing_table_size ??
                             (dht().routing_table_size_v4 ?? 0) + (dht().routing_table_size_v6 ?? 0)}
                         </span>
                       </div>
-                      <div class="shoal-stat-card">
-                        <span class="shoal-stat-label">Peers seen / pending</span>
-                        <span class="shoal-stat-value">
+                      <div class="px-3 py-2.5 rounded-ui border border-border bg-surface flex flex-col gap-0.5">
+                        <span class="text-[0.6875rem] text-muted-foreground">
+                          Peers seen / pending
+                        </span>
+                        <span class="font-mono text-sm font-semibold tabular-nums truncate">
                           {dht().seen_peers ?? "—"} / {dht().outstanding_requests ?? 0}
                         </span>
                       </div>
@@ -388,9 +400,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   )}
                 </Show>
 
-                <div class="shoal-form-row">
+                <div class="flex items-center justify-between gap-3">
                   <Input
-                    style={{ flex: 1 }}
+                    class="flex-1"
                     aria-label="Filter logs by regex"
                     placeholder="Filter logs…"
                     value={logFilter()}
@@ -405,39 +417,35 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 </div>
 
                 <Show when={logError()}>
-                  {(err) => (
-                    <div style={{ color: "var(--ui-destructive)", "font-size": "0.75rem" }}>
-                      {err()}
-                    </div>
-                  )}
+                  {(err) => <div class="text-destructive text-xs">{err()}</div>}
                 </Show>
 
-                <div class="shoal-log-stream" role="log" aria-live="off">
+                <div
+                  class="h-80 overflow-y-auto border border-border rounded-ui bg-sidebar font-mono text-[0.6875rem] leading-normal"
+                  role="log"
+                  aria-live="off"
+                >
                   <Show
                     when={filteredLogs().length > 0}
                     fallback={
-                      <div
-                        style={{
-                          padding: "1rem",
-                          color: "var(--ui-muted-foreground)",
-                          "text-align": "center",
-                        }}
-                      >
+                      <div class="p-4 text-muted-foreground text-center">
                         Waiting for log lines…
                       </div>
                     }
                   >
                     <For each={filteredLogs()}>
                       {(entry) => (
-                        <div class="shoal-log-line">
+                        <div class="grid grid-cols-[3.5rem_9.5rem_minmax(0,1fr)] max-[640px]:grid-cols-[3.25rem_minmax(0,1fr)] gap-2 px-2 py-1 border-b border-[color-mix(in_oklab,var(--ui-border)_55%,transparent)]">
                           <span
-                            class="shoal-log-level"
+                            class="font-semibold text-down data-[level=WARN]:text-paused data-[level=ERROR]:text-destructive data-[level=DEBUG]:text-muted-foreground"
                             data-level={entry.parsed.level?.toUpperCase()}
                           >
                             {entry.parsed.level || "INFO"}
                           </span>
-                          <span class="shoal-log-target">{entry.parsed.target}</span>
-                          <span class="shoal-log-msg">
+                          <span class="text-muted-foreground truncate max-[640px]:hidden">
+                            {entry.parsed.target}
+                          </span>
+                          <span class="[overflow-wrap:anywhere]">
                             {String(entry.parsed.fields?.message ?? entry.raw)}
                           </span>
                         </div>
@@ -449,11 +457,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
             </TabsPanel>
 
             <TabsPanel value="watch">
-              <form class="shoal-form-stack" onSubmit={handleSaveWatch}>
-                <div class="shoal-inline-switch">
-                  <div class="shoal-inline-switch-text">
-                    <span class="shoal-inline-switch-title">Watch folder</span>
-                    <span class="shoal-inline-switch-desc">
+              <form class="flex flex-col gap-3.5" onSubmit={handleSaveWatch}>
+                <div class={INLINE_SWITCH_CLASS}>
+                  <div class="flex flex-col gap-0.5 min-w-0 [overflow-wrap:anywhere]">
+                    <span class="font-medium text-[0.8125rem]">Watch folder</span>
+                    <span class="text-xs text-muted-foreground">
                       Add new <code>.torrent</code> files that appear in this folder.
                     </span>
                   </div>
@@ -471,7 +479,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
                 <Field>
                   <FieldLabel>Folder</FieldLabel>
-                  <div class="shoal-folder-row">
+                  <div class="flex items-center gap-2 [&_[data-slot=input]]:flex-1 [&_[data-slot=input]]:min-w-0 max-[640px]:[&_[data-slot=input]]:h-11 max-[640px]:[&_[data-slot=button]]:h-11">
                     <Input
                       spellcheck={false}
                       placeholder="/path/to/watch"
@@ -505,10 +513,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </SegmentedControl>
                 </Field>
 
-                <div class="shoal-inline-switch">
-                  <div class="shoal-inline-switch-text">
-                    <span class="shoal-inline-switch-title">Tag by subfolder</span>
-                    <span class="shoal-inline-switch-desc">
+                <div class={INLINE_SWITCH_CLASS}>
+                  <div class="flex flex-col gap-0.5 min-w-0 [overflow-wrap:anywhere]">
+                    <span class="font-medium text-[0.8125rem]">Tag by subfolder</span>
+                    <span class="text-xs text-muted-foreground">
                       Use the subfolder name as the tag when a torrent is imported.
                     </span>
                   </div>
@@ -524,10 +532,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </Switch>
                 </div>
 
-                <div class="shoal-inline-switch">
-                  <div class="shoal-inline-switch-text">
-                    <span class="shoal-inline-switch-title">Delete after add</span>
-                    <span class="shoal-inline-switch-desc">
+                <div class={INLINE_SWITCH_CLASS}>
+                  <div class="flex flex-col gap-0.5 min-w-0 [overflow-wrap:anywhere]">
+                    <span class="font-medium text-[0.8125rem]">Delete after add</span>
+                    <span class="text-xs text-muted-foreground">
                       Remove the <code>.torrent</code> file from the watch folder once it is added.
                     </span>
                   </div>
@@ -543,34 +551,33 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </Switch>
                 </div>
 
-                <div class="shoal-form-stack" style={{ gap: "0.375rem" }}>
-                  <span class="shoal-section-title">Recent imports</span>
+                <div class="flex flex-col gap-1.5">
+                  <span class="text-[0.8125rem] font-semibold">Recent imports</span>
                   <Show
                     when={(props.store.watchStatus()?.recentImports.length ?? 0) > 0}
                     fallback={
-                      <p
-                        style={{
-                          margin: 0,
-                          color: "var(--ui-muted-foreground)",
-                          "font-size": "0.75rem",
-                        }}
-                      >
-                        No watch imports yet.
-                      </p>
+                      <p class="m-0 text-muted-foreground text-xs">No watch imports yet.</p>
                     }
                   >
-                    <div class="shoal-watch-list">
+                    <div class="flex flex-col gap-1.5 max-h-48 overflow-auto">
                       <For each={props.store.watchStatus()?.recentImports ?? []}>
                         {(item) => (
-                          <div class="shoal-watch-item" data-status={item.status}>
-                            <span class="shoal-watch-file" title={item.filename}>
+                          <div
+                            class="shrink-0 flex flex-col gap-[0.2rem] px-2.5 py-2 border border-border rounded-ui bg-surface data-[status=error]:border-[color-mix(in_oklab,var(--ui-destructive)_45%,var(--ui-border))]"
+                            data-status={item.status}
+                          >
+                            <span class="truncate text-xs font-semibold" title={item.filename}>
                               {item.filename}
                             </span>
-                            <span class="shoal-watch-meta">
+                            <span class="flex flex-wrap items-center gap-1.5 text-muted-foreground text-[0.6875rem]">
                               <Show when={item.tagName}>
-                                {(tag) => <span class="shoal-limit-chip">{tag()}</span>}
+                                {(tag) => (
+                                  <span class="inline-flex items-center px-[0.4rem] py-[0.0625rem] rounded-ui font-mono text-[0.6875rem] text-muted-foreground bg-muted border border-border whitespace-nowrap shrink-0 max-w-40 truncate">
+                                    {tag()}
+                                  </span>
+                                )}
                               </Show>
-                              <span class="mono">
+                              <span class="font-mono tabular-nums">
                                 {formatRelativeTime(Date.parse(item.addedAt))}
                               </span>
                               <Show when={item.status === "error"}>
@@ -584,7 +591,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </Show>
                 </div>
 
-                <div class="shoal-dialog-footer" data-sticky>
+                <div class={STICKY_FOOTER_CLASS} data-sticky="">
                   <Button
                     type="button"
                     disabled={watchScanning()}

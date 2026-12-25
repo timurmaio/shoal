@@ -18,13 +18,13 @@ export function SortableTh(props: SortableThProps) {
     >
       <button
         type="button"
-        class="shoal-sort-btn"
+        class="group inline-flex items-center gap-1 -m-1 p-1 border-0 rounded-[calc(var(--ui-radius)*0.75)] bg-transparent text-inherit whitespace-nowrap cursor-pointer hover:text-foreground data-[active=true]:text-foreground"
         aria-label={props.ariaLabel}
         data-active={props.active ? "true" : "false"}
         onClick={() => props.onSort()}
       >
         <span>{props.label}</span>
-        <span class="shoal-sort-arrow" aria-hidden="true">
+        <span class="invisible group-data-[active=true]:visible" aria-hidden="true">
           {props.dir === "asc" ? "↑" : "↓"}
         </span>
       </button>

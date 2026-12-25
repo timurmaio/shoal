@@ -32,7 +32,7 @@ function ChevronIcon(props: { expanded: boolean }) {
       width={13}
       height={13}
       aria-hidden="true"
-      class="shoal-tree-chevron"
+      class="transition-transform duration-150 ease-shoal data-[expanded=true]:rotate-90 motion-reduce:transition-none"
       data-expanded={props.expanded ? "true" : "false"}
     >
       <path d="m9 18 6-6-6-6" />
@@ -72,15 +72,15 @@ function FileTreeBranch(props: {
   const selectedBytes = createMemo(() => collectTreeTotalBytes(props.node, props.selectedSet()))
 
   return (
-    <div class="shoal-tree-branch">
+    <div>
       <Show when={props.node.name || props.depth === 0}>
         <div
-          class="shoal-tree-dir-row"
+          class="flex items-center gap-[0.45rem] py-[0.45rem] pe-3 ps-2 border-b border-border bg-[color-mix(in_oklab,var(--shoal-sidebar)_65%,var(--shoal-surface))] text-xs"
           style={{ "padding-inline-start": `${Math.min(props.depth, 6) + 0.5}rem` }}
         >
           <button
             type="button"
-            class="shoal-tree-toggle"
+            class="inline-flex items-center justify-center size-5 border-0 rounded-ui bg-transparent text-muted-foreground cursor-pointer p-0 shrink-0 hover:bg-hover hover:text-foreground"
             aria-label={expanded() ? "Collapse folder" : "Expand folder"}
             onClick={() => setExpanded((e) => !e)}
           >
@@ -96,17 +96,13 @@ function FileTreeBranch(props: {
             <CheckboxIndicator />
           </Checkbox>
 
-          <IconFolder
-            width={13}
-            height={13}
-            style={{ color: "var(--ui-muted-foreground)", "flex-shrink": 0 }}
-          />
+          <IconFolder width={13} height={13} class="text-muted-foreground shrink-0" />
 
-          <span class="shoal-tree-dir-name" title={props.node.name || "All files"}>
+          <span class="font-semibold flex-1 min-w-0 truncate" title={props.node.name || "All files"}>
             {props.node.name || "All files"}
           </span>
 
-          <span class="shoal-tree-dir-meta mono">
+          <span class="text-[0.6875rem] text-muted-foreground shrink-0 font-mono tabular-nums">
             {selectedCount()}/{allIds().length} · {formatBytes(selectedBytes())}
           </span>
         </div>
@@ -139,7 +135,7 @@ function FileTreeBranch(props: {
 
             return (
               <div
-                class="shoal-file-row"
+                class="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 px-3 py-2 border-b border-border last:border-b-0 text-xs"
                 style={{ "padding-inline-start": `${Math.min(props.depth, 6) + 2.5}rem` }}
               >
                 <Checkbox
@@ -151,23 +147,20 @@ function FileTreeBranch(props: {
                   <CheckboxIndicator />
                 </Checkbox>
 
-                <div class="shoal-file-info">
-                  <span class="shoal-file-name" title={file().fullPath}>
+                <div class="min-w-0 flex flex-col gap-1">
+                  <span class="truncate font-medium" title={file().fullPath}>
                     {file().name}
                   </span>
-                  <div class="shoal-file-sub mono">
+                  <div class="flex items-center gap-2 text-[0.6875rem] text-muted-foreground font-mono tabular-nums">
                     <span>{formatBytes(file().length)}</span>
                     <Show when={props.showProgress}>
-                      <div class="shoal-file-bar">
+                      <div class="w-[4.5rem] h-1 rounded-full bg-muted overflow-hidden">
                         <div
-                          class="shoal-file-bar-fill"
-                          style={{
-                            width: `${filePct()}%`,
-                            background: filePct() >= 100 ? "var(--shoal-up)" : "var(--shoal-down)",
-                          }}
+                          class={`h-full ${filePct() >= 100 ? "bg-up" : "bg-down"}`}
+                          style={{ width: `${filePct()}%` }}
                         />
                       </div>
-                      <span class="shoal-file-pct">{filePct().toFixed(0)}%</span>
+                      <span class="min-w-[4ch]">{filePct().toFixed(0)}%</span>
                     </Show>
                   </div>
                 </div>
@@ -179,7 +172,7 @@ function FileTreeBranch(props: {
                       target="_blank"
                       rel="noopener noreferrer"
                       title="Stream file directly from rqbit"
-                      class="shoal-stream-link"
+                      class="inline-flex items-center gap-[0.2rem]"
                     >
                       <span>Stream</span>
                       <IconExternal width={12} height={12} />
@@ -209,7 +202,7 @@ export function FileTree(props: FileTreeProps) {
   }
 
   return (
-    <div class="shoal-file-list">
+    <div class="flex flex-col border border-border rounded-ui overflow-hidden">
       <FileTreeBranch
         node={tree()}
         depth={0}

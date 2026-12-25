@@ -9,7 +9,6 @@ import { IconArrowUp, IconFolder } from "../../../shared/components/Icons"
 import { formatBytes } from "../../../shared/utils/format"
 import { isInsideFolder } from "../../tags/utils/tag-folders"
 import { PlaceChips } from "./PlaceChips"
-import "../../../styles/folder-picker.css"
 
 interface FolderPickerDialogProps {
   open: boolean
@@ -188,7 +187,7 @@ export function FolderPickerDialog(props: FolderPickerDialogProps) {
       }}
     >
       <DialogBackdrop />
-      <DialogContent class="folder-picker-dialog" initialFocus="content">
+      <DialogContent class="w-[min(36rem,calc(100%-2rem))]" initialFocus="content">
         <DialogHeader
           title={props.title ?? "Choose Folder"}
           description="Folders on the computer running Shoal."
@@ -200,10 +199,10 @@ export function FolderPickerDialog(props: FolderPickerDialogProps) {
           onPick={(path) => void loadPath(path)}
         />
 
-        <div class="folder-picker-pathbar">
+        <div class="flex items-center gap-2 min-w-0 p-1.5 border border-border rounded-ui bg-surface">
           <Button
             type="button"
-            class="folder-picker-up"
+            class="shrink-0 min-w-9 px-2 font-mono"
             aria-label="Up one folder"
             disabled={!listing()?.parentPath || loading()}
             onClick={() => {
@@ -215,25 +214,29 @@ export function FolderPickerDialog(props: FolderPickerDialogProps) {
           </Button>
           <nav
             ref={(el: HTMLElement) => (crumbsEl = el)}
-            class="folder-picker-crumbs"
+            class="flex items-center gap-0.5 min-w-0 overflow-x-auto [scrollbar-width:none] whitespace-nowrap font-mono text-xs"
             aria-label="Current path"
             title={activePath()}
           >
             <For each={crumbs()}>
               {(crumb) => (
-                <span class="folder-picker-crumb-item">
+                <span class="inline-flex items-center shrink-0">
                   <Show when={crumb.sep}>
-                    <span class="folder-picker-sep" aria-hidden="true">
+                    <span class="mx-0.5 text-muted-foreground" aria-hidden="true">
                       /
                     </span>
                   </Show>
                   <Show
                     when={!crumb.last}
-                    fallback={<span class="folder-picker-crumb is-current">{crumb.label}</span>}
+                    fallback={
+                      <span class="border-0 rounded-[calc(var(--ui-radius)-0.125rem)] bg-transparent text-foreground font-semibold px-1 py-0.5 cursor-default">
+                        {crumb.label}
+                      </span>
+                    }
                   >
                     <button
                       type="button"
-                      class="folder-picker-crumb"
+                      class="border-0 rounded-[calc(var(--ui-radius)-0.125rem)] bg-transparent text-muted-foreground px-1 py-0.5 cursor-pointer hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[1px]"
                       onClick={() => void loadPath(crumb.path)}
                     >
                       {crumb.label}
@@ -245,36 +248,39 @@ export function FolderPickerDialog(props: FolderPickerDialogProps) {
           </nav>
         </div>
 
+        {/* Waits a moment, so a fast folder never flickers. */}
         <div
-          class="folder-picker-list"
+          class="flex flex-col h-[min(15rem,36dvh)] overflow-y-auto overscroll-contain border border-border rounded-ui bg-surface transition-opacity duration-150 ease-shoal data-[loading=true]:opacity-60 data-[loading=true]:delay-150"
           data-loading={loading() ? "true" : "false"}
           aria-busy={loading() ? "true" : "false"}
         >
           <Show
             when={directories().length > 0}
             fallback={
-              <p class="folder-picker-empty">{loading() ? "Loading folders…" : "No subfolders"}</p>
+              <p class="m-0 px-3 py-3.5 text-xs text-muted-foreground">
+                {loading() ? "Loading folders…" : "No subfolders"}
+              </p>
             }
           >
             <For each={directories()}>
               {(dir) => (
                 <button
                   type="button"
-                  class="folder-picker-dir"
+                  class="shrink-0 flex items-center gap-2 w-full px-3 py-2 max-[860px]:min-h-11 border-0 border-b border-border last:border-b-0 bg-transparent text-foreground text-left cursor-pointer hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-[1px] [&_svg]:shrink-0 [&_svg]:text-down"
                   title={dir.name}
                   onClick={() => void loadPath(dir.path)}
                 >
                   <IconFolder width={15} height={15} />
-                  <span>{dir.name}</span>
+                  <span class="min-w-0 truncate">{dir.name}</span>
                 </button>
               )}
             </For>
           </Show>
         </div>
 
-        <form class="folder-picker-create" onSubmit={(event) => void handleCreate(event)}>
+        <form class="flex items-center gap-2" onSubmit={(event) => void handleCreate(event)}>
           <Input
-            class="folder-picker-name"
+            class="flex-1 min-w-0"
             aria-label="New folder name"
             placeholder="New folder name"
             autocomplete="off"
@@ -291,12 +297,15 @@ export function FolderPickerDialog(props: FolderPickerDialogProps) {
         </form>
 
         <Show when={error()}>
-          <p class="folder-picker-error" role="alert">
+          <p class="m-0 p-0 text-xs text-destructive [overflow-wrap:anywhere]" role="alert">
             {error()}
           </p>
         </Show>
 
-        <div class="folder-picker-meter" data-usage={diskUsageLevel(disk()?.usedPercent ?? 0)}>
+        <div
+          class="flex flex-col gap-1.5 [&_[data-slot=meter]]:min-w-0 [&_[data-slot=meter-value]]:text-muted-foreground [&_[data-slot=meter-value]]:tabular-nums"
+          data-usage={diskUsageLevel(disk()?.usedPercent ?? 0)}
+        >
           <Meter
             min={0}
             max={100}
@@ -311,7 +320,7 @@ export function FolderPickerDialog(props: FolderPickerDialogProps) {
           </Meter>
         </div>
 
-        <div class="shoal-dialog-footer">
+        <div class="flex items-center justify-end gap-2 pt-1 max-[640px]:flex-wrap max-[640px]:[&>[data-slot=button]]:flex-auto max-[640px]:[&>[data-slot=dialog-close]]:flex-auto max-[640px]:[&_[data-slot=button]]:h-11 max-[640px]:[&_[data-slot=dialog-close]]:h-11">
           <DialogClose>Cancel</DialogClose>
           <Button
             type="button"

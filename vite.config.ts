@@ -1,3 +1,4 @@
+import tailwindcss from "@tailwindcss/vite"
 import solid from "@solidjs/vite-plugin"
 import { defineConfig, type Plugin } from "vite"
 import { handleShoalApiRequest } from "./server/middleware.ts"
@@ -18,7 +19,7 @@ function shoalCompanionPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [solid(), shoalCompanionPlugin()],
+  plugins: [tailwindcss(), solid(), shoalCompanionPlugin()],
   optimizeDeps: {
     exclude: ["@ui-sdk/core"],
   },

@@ -25,7 +25,12 @@ import {
   ShoalMark,
 } from "../../../shared/components/Icons"
 import type { StatusFilter, TagDefinition } from "../../../shared/types/shoal"
-import { formatBytes, formatSpeedBps, formatSpeedMbps, formatUptime } from "../../../shared/utils/format"
+import {
+  formatBytes,
+  formatSpeedBps,
+  formatSpeedMbps,
+  formatUptime,
+} from "../../../shared/utils/format"
 import { NEW_TAG_ID, type ShoalStore } from "../../../state/store"
 import { BandwidthSparkline } from "./BandwidthSparkline"
 
@@ -51,6 +56,12 @@ const STATUS_ITEMS: Array<{
   { id: "paused", label: "Paused", icon: () => <IconPause width={15} height={15} /> },
   { id: "error", label: "Errors", icon: () => <IconAlert width={15} height={15} /> },
 ]
+
+const NAV_ITEM_CLASS =
+  "group flex items-center gap-2 w-full h-8 px-2 border border-transparent rounded-ui bg-transparent text-foreground font-medium text-left cursor-pointer transition-[background-color,border-color] duration-150 ease-shoal hover:bg-hover data-[active=true]:bg-selected data-[active=true]:border-[color-mix(in_oklab,var(--ui-primary)_30%,var(--ui-border))] data-[active=true]:font-semibold data-[drop-target=true]:bg-[color-mix(in_oklab,var(--ui-primary)_16%,var(--shoal-surface))] data-[drop-target=true]:border-primary data-[drop-target=true]:shadow-[inset_0_0_0_1px_var(--ui-primary)]"
+
+const NAV_COUNT_CLASS =
+  "font-mono text-[0.6875rem] tabular-nums text-muted-foreground px-1.5 py-[0.0625rem] rounded-full bg-[color-mix(in_oklab,var(--ui-muted)_80%,transparent)] group-data-[active=true]:bg-[color-mix(in_oklab,var(--ui-primary)_18%,var(--shoal-surface))] group-data-[active=true]:text-foreground"
 
 export function Sidebar(props: SidebarProps) {
   const [dragOverTagId, setDragOverTagId] = createSignal<string | null>(null)
@@ -147,35 +158,40 @@ export function Sidebar(props: SidebarProps) {
   }
 
   return (
-    <aside class="shoal-sidebar" aria-label="Navigation and telemetry">
-      <div class="shoal-brand">
-        <div class="shoal-brand-identity">
+    <aside
+      class="flex flex-col h-full min-h-0 bg-sidebar border-e border-border select-none max-[860px]:hidden"
+      aria-label="Navigation and telemetry"
+    >
+      <div class="flex items-center justify-between gap-2.5 shrink-0 h-[var(--shoal-header-height)] px-4 border-b border-border">
+        <div class="flex items-center gap-2.5 min-w-0">
           <div
-            class="shoal-brand-mark"
+            class="shoal-brand-mark inline-flex items-center justify-center size-[2.125rem] rounded-[calc(var(--ui-radius)*1.25)] bg-surface border border-border shadow-[0_1px_2px_light-dark(oklch(0.15_0.02_235/0.05),oklch(0_0_0/0.25))] shrink-0"
             data-active={props.store.hasActiveTransfer() ? "true" : "false"}
           >
             <ShoalMark width={26} height={26} />
           </div>
-          <div class="shoal-brand-text">
-            <span class="shoal-brand-name">Shoal</span>
-            <span class="shoal-brand-sub">rqbit companion</span>
+          <div class="flex flex-col min-w-0">
+            <span class="text-[0.9375rem] font-bold tracking-[-0.02em] leading-[1.15]">Shoal</span>
+            <span class="text-[0.6875rem] text-muted-foreground leading-[1.25] truncate">
+              rqbit companion
+            </span>
           </div>
         </div>
         <button
           type="button"
-          class="shoal-conn-pill"
+          class="group inline-flex items-center gap-1.5 min-w-0 max-w-28 px-2 py-[0.1875rem] rounded-full border border-border bg-surface text-[0.6875rem] font-medium tabular-nums text-muted-foreground cursor-pointer whitespace-nowrap hover:border-input hover:text-foreground"
           data-status={props.store.connectionStatus()}
           onClick={() => props.store.setSettingsOpen(true)}
           title="Connection & server settings"
         >
-          <span class="shoal-conn-dot" />
-          <span>{connLabel()}</span>
+          <span class="size-[0.4375rem] rounded-full bg-muted-foreground shrink-0 group-data-[status=connected]:bg-up group-data-[status=demo]:bg-down group-data-[status=error]:bg-destructive" />
+          <span class="truncate">{connLabel()}</span>
         </button>
       </div>
 
-      <div class="shoal-sidebar-scroll">
-        <nav class="shoal-nav-section" aria-label="Torrent status filters">
-          <div class="shoal-nav-heading">
+      <div class="flex-1 min-h-0 overflow-y-auto px-2.5 py-3 flex flex-col gap-[1.125rem]">
+        <nav class="flex flex-col gap-0.5" aria-label="Torrent status filters">
+          <div class="flex items-center justify-between px-2 pb-1.5 text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
             <span>Transfers</span>
           </div>
           <For each={STATUS_ITEMS}>
@@ -186,28 +202,30 @@ export function Sidebar(props: SidebarProps) {
               return (
                 <button
                   type="button"
-                  class="shoal-nav-item"
+                  class={NAV_ITEM_CLASS}
                   data-active={active() ? "true" : "false"}
                   onClick={() => {
                     props.store.setStatusFilter(item.id)
                     props.store.setActiveTagId(null)
                   }}
                 >
-                  <span class="shoal-nav-icon">{item.icon()}</span>
-                  <span class="shoal-nav-label">{item.label}</span>
-                  <span class="shoal-nav-count">{count()}</span>
+                  <span class="inline-flex items-center justify-center size-4 text-muted-foreground shrink-0 group-data-[active=true]:text-primary">
+                    {item.icon()}
+                  </span>
+                  <span class="flex-1 min-w-0 truncate">{item.label}</span>
+                  <span class={NAV_COUNT_CLASS}>{count()}</span>
                 </button>
               )
             }}
           </For>
         </nav>
 
-        <nav class="shoal-nav-section" aria-label="Tags and auto-move folders">
-          <div class="shoal-nav-heading">
+        <nav class="flex flex-col gap-0.5" aria-label="Tags and auto-move folders">
+          <div class="flex items-center justify-between px-2 pb-1.5 text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
             <span>Tags</span>
             <button
               type="button"
-              class="shoal-nav-heading-btn"
+              class="inline-flex items-center justify-center size-[1.375rem] border border-transparent rounded-ui bg-transparent text-muted-foreground cursor-pointer p-0 hover:bg-hover hover:border-border hover:text-foreground"
               aria-label="New tag"
               title="New tag"
               onClick={() => {
@@ -223,10 +241,10 @@ export function Sidebar(props: SidebarProps) {
               const active = () => props.store.activeTagId() === tag.id
               const count = () => props.store.tagCounts()[tag.id] || 0
               return (
-                <div class="shoal-tag-row-wrap">
+                <div class="group/tag relative flex items-center">
                   <button
                     type="button"
-                    class="shoal-nav-item"
+                    class={`${NAV_ITEM_CLASS} [@media(hover:none)]:pe-9`}
                     data-active={active() ? "true" : "false"}
                     data-drop-target={dragOverTagId() === tag.id ? "true" : "false"}
                     title={
@@ -246,20 +264,26 @@ export function Sidebar(props: SidebarProps) {
                     onDragLeave={() => handleTagDragLeave(tag.id)}
                     onDrop={(e) => handleTagDrop(e, tag)}
                   >
-                    <span class="shoal-tag-dot" style={{ background: tag.color }} />
-                    <span class="shoal-nav-label">{tag.name}</span>
-                    <span class="shoal-tag-meta">
+                    <span
+                      class="size-[0.5625rem] rounded-full shrink-0"
+                      style={{ background: tag.color }}
+                    />
+                    <span class="flex-1 min-w-0 truncate">{tag.name}</span>
+                    <span class="inline-flex items-center gap-1 text-muted-foreground shrink-0">
                       <Show when={tag.autoMoveOnComplete}>
-                        <span class="shoal-tag-auto-icon" title={`Auto-move → ${tag.targetFolder}`}>
+                        <span
+                          class="text-move inline-flex items-center"
+                          title={`Auto-move → ${tag.targetFolder}`}
+                        >
                           <IconSparkleMove width={12} height={12} />
                         </span>
                       </Show>
-                      <span class="shoal-nav-count">{count()}</span>
+                      <span class={NAV_COUNT_CLASS}>{count()}</span>
                     </span>
                   </button>
                   <button
                     type="button"
-                    class="shoal-tag-edit-btn"
+                    class="absolute end-1 opacity-0 group-focus-within/tag:opacity-100 group-hover/tag:opacity-100 [@media(hover:none)]:opacity-100 size-6 rounded-ui border border-border bg-surface text-muted-foreground inline-flex items-center justify-center cursor-pointer p-0 hover:text-foreground hover:border-input"
                     aria-label={`Edit tag ${tag.name}`}
                     onClick={(e) => {
                       e.stopPropagation()
@@ -276,23 +300,23 @@ export function Sidebar(props: SidebarProps) {
         </nav>
       </div>
 
-      <div class="shoal-telemetry">
-        <div class="shoal-telemetry-speeds">
-          <div class="shoal-speed-cell">
-            <span class="shoal-speed-label">
+      <div class="shrink-0 m-2.5 p-3 rounded-ui border border-border bg-surface flex flex-col gap-2.5">
+        <div class="grid grid-cols-2 gap-2">
+          <div class="flex flex-col gap-0.5">
+            <span class="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
               <IconDownload width={11} height={11} />
               <span>Down</span>
             </span>
-            <span class="shoal-speed-val" data-dir="down">
+            <span class="font-mono text-sm font-semibold tabular-nums text-down">
               {formatSpeedMbps(props.store.sessionStats()?.download_speed.mbps)}
             </span>
           </div>
-          <div class="shoal-speed-cell">
-            <span class="shoal-speed-label">
+          <div class="flex flex-col gap-0.5">
+            <span class="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
               <IconUpload width={11} height={11} />
               <span>Up</span>
             </span>
-            <span class="shoal-speed-val" data-dir="up">
+            <span class="font-mono text-sm font-semibold tabular-nums text-up">
               {formatSpeedMbps(props.store.sessionStats()?.upload_speed.mbps)}
             </span>
           </div>
@@ -300,8 +324,8 @@ export function Sidebar(props: SidebarProps) {
 
         <BandwidthSparkline samples={props.store.speedHistory()} />
 
-        <div class="shoal-telemetry-foot">
-          <span class="mono">
+        <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-border text-[0.6875rem] tabular-nums text-muted-foreground">
+          <span class="font-mono tabular-nums">
             {props.store.sessionStats()
               ? `${props.store.sessionStats()!.peers.live} peers · ${formatUptime(
                   props.store.sessionStats()!.uptime_seconds
@@ -310,14 +334,17 @@ export function Sidebar(props: SidebarProps) {
           </span>
 
           <Popover open={limitsOpen()} onOpenChange={openLimitsPopover}>
-            <PopoverTrigger class="shoal-limits-trigger" aria-label="Speed limits">
+            <PopoverTrigger
+              class="h-6 px-[0.4rem] text-[0.6875rem]"
+              aria-label="Speed limits"
+            >
               <IconGauge width={12} height={12} />
               <span>{hasLimits() ? "Capped" : "Limits"}</span>
             </PopoverTrigger>
             <PopoverContent side="top" align="end">
               <PopoverTitle>Speed limits</PopoverTitle>
               <PopoverDescription>Leave empty for no limit.</PopoverDescription>
-              <form class="shoal-form-stack" onSubmit={handleSaveLimits}>
+              <form class="flex flex-col gap-3.5" onSubmit={handleSaveLimits}>
                 <Field>
                   <FieldLabel>Download cap (MB/s)</FieldLabel>
                   <Input
@@ -346,7 +373,7 @@ export function Sidebar(props: SidebarProps) {
                     Current: {formatSpeedBps(props.store.limits().upload_bps)}
                   </FieldDescription>
                 </Field>
-                <div class="shoal-dialog-footer">
+                <div class="flex items-center justify-end gap-2 pt-1">
                   <PopoverClose>Cancel</PopoverClose>
                   <Button type="submit" data-variant="solid">
                     Apply
@@ -358,17 +385,17 @@ export function Sidebar(props: SidebarProps) {
         </div>
 
         {/* Always rendered, so the sidebar doesn't grow when the first poll lands. */}
-        <div class="shoal-telemetry-foot" data-plain>
-          <span class="mono" title="Downloaded this session">
+        <div class="flex items-center justify-between gap-2 text-[0.6875rem] tabular-nums text-muted-foreground">
+          <span class="font-mono tabular-nums" title="Downloaded this session">
             ↓ {formatBytes(props.store.sessionStats()?.counters.fetched_bytes ?? 0)}
           </span>
-          <span class="mono" title="Uploaded this session">
+          <span class="font-mono tabular-nums" title="Uploaded this session">
             ↑ {formatBytes(props.store.sessionStats()?.counters.uploaded_bytes ?? 0)}
           </span>
         </div>
 
         <div
-          class="shoal-disk-meter"
+          class="flex flex-col gap-1 pt-1.5 border-t border-border [&_[data-slot=meter]]:flex [&_[data-slot=meter]]:flex-wrap [&_[data-slot=meter]]:items-baseline [&_[data-slot=meter]]:justify-between [&_[data-slot=meter]]:gap-x-2 [&_[data-slot=meter]]:gap-y-1 [&_[data-slot=meter]]:min-w-0 [&_[data-slot=meter-label]]:text-[0.6875rem] [&_[data-slot=meter-label]]:text-muted-foreground [&_[data-slot=meter-value]]:text-[0.6875rem] [&_[data-slot=meter-value]]:text-muted-foreground [&_[data-slot=meter-value]]:font-mono [&_[data-slot=meter-value]]:tabular-nums [&_[data-slot=meter-track]]:basis-full [&_[data-slot=meter-track]]:w-full [&_[data-slot=meter-track]]:h-1.5"
           data-usage={diskUsageLevel(props.store.diskUsage()?.usedPercent ?? 0)}
           title={props.store.settings().defaultDownloadFolder}
         >

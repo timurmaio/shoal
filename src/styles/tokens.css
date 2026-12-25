@@ -1,5 +1,37 @@
+@layer theme, base, ui-sdk, components, utilities;
+@import "tailwindcss";
 @import "@ui-sdk/core/layer.css";
 @import "@ui-sdk/core/web.css";
+
+@theme inline {
+  --color-background: var(--ui-background);
+  --color-foreground: var(--ui-foreground);
+  --color-muted: var(--ui-muted);
+  --color-muted-foreground: var(--ui-muted-foreground);
+  --color-border: var(--ui-border);
+  --color-input: var(--ui-input);
+  --color-primary: var(--ui-primary);
+  --color-primary-foreground: var(--ui-primary-foreground);
+  --color-destructive: var(--ui-destructive);
+  --color-ring: var(--ui-ring);
+  --color-overlay: var(--ui-overlay);
+
+  --color-surface: var(--shoal-surface);
+  --color-sidebar: var(--shoal-sidebar);
+  --color-hover: var(--shoal-hover);
+  --color-selected: var(--shoal-selected);
+  --color-down: var(--shoal-down);
+  --color-up: var(--shoal-up);
+  --color-paused: var(--shoal-paused);
+  --color-move: var(--shoal-move);
+
+  --font-sans: var(--ui-font-sans);
+  --font-mono: var(--ui-font-mono);
+
+  --radius-ui: var(--ui-radius);
+  --shadow-ui: var(--ui-shadow);
+  --ease-shoal: var(--shoal-ease-out);
+}
 
 :root {
   color-scheme: light dark;
@@ -53,38 +85,31 @@
   color-scheme: dark;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
 
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
-  padding: 0;
-}
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
 
-body {
-  background: var(--ui-background);
-  color: var(--ui-foreground);
-  font-family: var(--ui-font-sans);
-  font-size: var(--ui-font-size);
-  line-height: var(--ui-line-height);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-  text-size-adjust: 100%;
-  overflow: hidden;
-}
-
-.mono {
-  font-family: var(--ui-font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-.tabular {
-  font-variant-numeric: tabular-nums;
+  body {
+    background: var(--ui-background);
+    color: var(--ui-foreground);
+    font-family: var(--ui-font-sans);
+    font-size: var(--ui-font-size);
+    line-height: var(--ui-line-height);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overflow: hidden;
+  }
 }

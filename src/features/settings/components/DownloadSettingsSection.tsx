@@ -14,7 +14,11 @@ import type { SeedLimitAction } from "../../../shared/types/shoal"
 import { formatBytes, normalizeFolderPath } from "../../../shared/utils/format"
 import type { ShoalStore } from "../../../state/store"
 import { tagsLeftBehind } from "../../tags/utils/tag-folders"
-import { hoursInputToMinutes, minutesToHoursInput, parseOptionalLimit } from "../../torrents/utils/seed-limits"
+import {
+  hoursInputToMinutes,
+  minutesToHoursInput,
+  parseOptionalLimit,
+} from "../../torrents/utils/seed-limits"
 import { FolderPickerDialog } from "./FolderPickerDialog"
 import { PlaceChips } from "./PlaceChips"
 
@@ -135,10 +139,10 @@ export function DownloadSettingsSection(props: DownloadSettingsSectionProps) {
 
   return (
     <>
-      <form class="shoal-form-stack" onSubmit={(e) => void handleSave(e)}>
+      <form class="flex flex-col gap-3.5" onSubmit={(e) => void handleSave(e)}>
         <Field>
           <FieldLabel>Download Folder</FieldLabel>
-          <div class="shoal-folder-row">
+          <div class="flex items-center gap-2 [&_[data-slot=input]]:flex-1 [&_[data-slot=input]]:min-w-0 max-[640px]:[&_[data-slot=input]]:h-11 max-[640px]:[&_[data-slot=button]]:h-11">
             <Input
               required
               spellcheck={false}
@@ -152,7 +156,7 @@ export function DownloadSettingsSection(props: DownloadSettingsSectionProps) {
               Browse…
             </Button>
           </div>
-          <FieldDescription class="tabular">
+          <FieldDescription class="tabular-nums">
             <Show when={disk()} fallback="New torrents are saved here.">
               {(info) =>
                 `${formatBytes(info().availableBytes)} free of ${formatBytes(info().totalBytes)}`
@@ -164,10 +168,10 @@ export function DownloadSettingsSection(props: DownloadSettingsSectionProps) {
         <PlaceChips places={places()} onPick={browse} />
 
         <Show when={affectedTags().length > 0}>
-          <div class="shoal-inline-switch">
-            <div class="shoal-inline-switch-text">
-              <span class="shoal-inline-switch-title">Move tag folders too</span>
-              <span class="shoal-inline-switch-desc">
+          <div class="flex items-center justify-between gap-3 px-3 py-2.5 border border-border rounded-ui bg-surface [&>[data-slot=switch]]:shrink-0">
+            <div class="flex flex-col gap-0.5 min-w-0 [overflow-wrap:anywhere]">
+              <span class="font-medium text-[0.8125rem]">Move tag folders too</span>
+              <span class="text-xs text-muted-foreground">
                 {affectedTags()
                   .map((tag) => tag.name)
                   .join(", ")}{" "}
@@ -186,22 +190,22 @@ export function DownloadSettingsSection(props: DownloadSettingsSectionProps) {
         </Show>
 
         <Show when={willRestart()}>
-          <p class="shoal-note">
+          <p class="m-0 px-3 py-2 rounded-ui bg-muted text-muted-foreground text-xs leading-[1.45]">
             Saving restarts rqbit for a few seconds. Torrents you already have stay where they are
             unless a tag moves them.
           </p>
         </Show>
 
-        <hr class="shoal-divider" />
+        <hr class="my-0.5" />
 
-        <div class="shoal-form-stack" style={{ gap: "0.625rem" }}>
-          <div class="shoal-section-heading">
-            <span class="shoal-section-title">Seed limits</span>
-            <span class="shoal-section-desc">
+        <div class="flex flex-col gap-2.5">
+          <div class="flex flex-col gap-0.5">
+            <span class="text-[0.8125rem] font-semibold">Seed limits</span>
+            <span class="text-xs leading-[1.45] text-muted-foreground">
               Used when none of a torrent's tags set their own limit.
             </span>
           </div>
-          <div class="shoal-field-pair">
+          <div class="grid grid-cols-2 gap-2.5">
             <Field>
               <FieldLabel>Max Ratio</FieldLabel>
               <Input
@@ -242,7 +246,10 @@ export function DownloadSettingsSection(props: DownloadSettingsSectionProps) {
           </Field>
         </div>
 
-        <div class="shoal-dialog-footer" data-sticky>
+        <div
+          class="sticky bottom-0 z-[1] -mx-6 mt-auto px-6 py-3 border-t border-border bg-background flex items-center justify-end gap-2 max-[640px]:flex-wrap max-[640px]:[&>[data-slot=button]]:flex-auto max-[640px]:[&>[data-slot=dialog-close]]:flex-auto max-[640px]:[&_[data-slot=button]]:h-11 max-[640px]:[&_[data-slot=dialog-close]]:h-11"
+          data-sticky=""
+        >
           <DialogClose>Cancel</DialogClose>
           <Button type="submit" data-variant="solid" disabled={saving()}>
             {saving() ? "Saving…" : willRestart() ? "Save & Restart rqbit" : "Save"}

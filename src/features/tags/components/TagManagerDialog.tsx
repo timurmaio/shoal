@@ -114,15 +114,15 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
         onOpenChange={(open) => props.store.setTagManagerOpen(open)}
       >
         <DialogBackdrop />
-        <DialogContent class="shoal-dialog-wide" initialFocus="content">
+        <DialogContent class="w-[min(36rem,calc(100%-2rem))]" initialFocus="content">
           <DialogHeader
             title={view() === "list" ? "Tags" : editId() ? "Edit Tag" : "New Tag"}
             description="A tag groups torrents and can move them to its folder when they finish."
           />
 
           <Show when={view() === "form"}>
-            <form class="shoal-form-stack" onSubmit={handleSave}>
-              <div class="shoal-field-pair" data-wide-end>
+            <form class="flex flex-col gap-3.5" onSubmit={handleSave}>
+              <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] max-[640px]:grid-cols-[minmax(0,1fr)] gap-2.5">
                 <Field>
                   <FieldLabel>Name</FieldLabel>
                   <Input
@@ -134,7 +134,7 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
                 </Field>
                 <Field>
                   <FieldLabel>Folder</FieldLabel>
-                  <div class="shoal-folder-row">
+                  <div class="flex items-center gap-2 [&_[data-slot=input]]:flex-1 [&_[data-slot=input]]:min-w-0 max-[640px]:[&_[data-slot=input]]:h-11 max-[640px]:[&_[data-slot=button]]:h-11">
                     <Input
                       required
                       spellcheck={false}
@@ -152,12 +152,12 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
 
               <Field>
                 <FieldLabel>Color</FieldLabel>
-                <div class="shoal-swatch-grid">
+                <div class="flex items-center gap-2 max-[860px]:gap-3 flex-wrap">
                   <For each={TAG_COLOR_SWATCHES}>
                     {(swatch) => (
                       <button
                         type="button"
-                        class="shoal-swatch"
+                        class="size-6 max-[860px]:size-8 rounded-full border-2 border-transparent cursor-pointer p-0 transition-transform duration-150 ease-shoal hover:scale-110 motion-reduce:transition-[background-color,border-color] motion-reduce:transform-none data-[selected=true]:border-foreground data-[selected=true]:shadow-[0_0_0_2px_var(--ui-background)_inset]"
                         style={{ background: swatch }}
                         data-selected={color() === swatch ? "true" : "false"}
                         aria-label={`Select color ${swatch}`}
@@ -180,9 +180,9 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
                 </FieldDescription>
               </Field>
 
-              <div class="shoal-form-stack" style={{ gap: "0.625rem" }}>
-                <span class="shoal-section-title">Seed limits</span>
-                <div class="shoal-field-pair">
+              <div class="flex flex-col gap-2.5">
+                <span class="text-[0.8125rem] font-semibold">Seed limits</span>
+                <div class="grid grid-cols-2 gap-2.5">
                   <Field>
                     <FieldLabel>Max Ratio</FieldLabel>
                     <Input
@@ -224,10 +224,10 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
                 </Field>
               </div>
 
-              <div class="shoal-inline-switch">
-                <div class="shoal-inline-switch-text">
-                  <span class="shoal-inline-switch-title">Move when finished</span>
-                  <span class="shoal-inline-switch-desc">
+              <div class="flex items-center justify-between gap-3 px-3 py-2.5 border border-border rounded-ui bg-surface [&>[data-slot=switch]]:shrink-0">
+                <div class="flex flex-col gap-0.5 min-w-0 [overflow-wrap:anywhere]">
+                  <span class="font-medium text-[0.8125rem]">Move when finished</span>
+                  <span class="text-xs text-muted-foreground">
                     Move files to this folder when the download finishes.
                   </span>
                 </div>
@@ -240,7 +240,10 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
                 </Switch>
               </div>
 
-              <div class="shoal-dialog-footer" data-sticky>
+              <div
+                class="sticky bottom-0 z-[1] -mx-6 px-6 py-3 border-t border-border bg-background flex items-center justify-end gap-2 max-[640px]:flex-wrap max-[640px]:[&>[data-slot=button]]:flex-auto max-[640px]:[&_[data-slot=button]]:h-11"
+                data-sticky=""
+              >
                 <Button type="button" onClick={() => setView("list")}>
                   Cancel
                 </Button>
@@ -259,23 +262,31 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
               </TabsList>
 
               <TabsPanel value="rules">
-                <div class="shoal-form-stack">
+                <div class="flex flex-col gap-3.5">
                   <Show
                     when={props.store.tags().length > 0}
                     fallback={
-                      <div class="shoal-empty">
-                        <p>No tags yet. Create one to sort finished torrents into folders.</p>
+                      <div class="m-auto max-w-md px-6 py-10 text-center flex flex-col items-center gap-3">
+                        <p class="m-0 text-muted-foreground text-[0.8125rem]">
+                          No tags yet. Create one to sort finished torrents into folders.
+                        </p>
                       </div>
                     }
                   >
-                    <div class="shoal-tag-manager-list">
+                    <div class="flex flex-col gap-2 max-h-[min(24rem,50dvh)] overflow-y-auto overscroll-contain">
                       <For each={props.store.tags()}>
                         {(tag) => (
-                          <div class="shoal-tag-manager-item">
-                            <div class="shoal-stack-min">
-                              <div class="shoal-tag-manager-title">
-                                <span class="shoal-tag-dot" style={{ background: tag.color }} />
-                                <span class="shoal-truncate shoal-section-title" title={tag.name}>
+                          <div class="shrink-0 flex items-center justify-between gap-3 px-3 py-2.5 border border-border rounded-ui bg-surface">
+                            <div class="flex flex-col gap-[0.1875rem] min-w-0">
+                              <div class="flex items-center gap-2 min-w-0">
+                                <span
+                                  class="size-[0.5625rem] rounded-full shrink-0"
+                                  style={{ background: tag.color }}
+                                />
+                                <span
+                                  class="min-w-0 truncate text-[0.8125rem] font-semibold"
+                                  title={tag.name}
+                                >
                                   {tag.name}
                                 </span>
                                 <Show
@@ -284,7 +295,10 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
                                   }
                                 >
                                   {(ratio) => (
-                                    <span class="shoal-limit-chip" title="Max share ratio">
+                                    <span
+                                      class="inline-flex items-center px-[0.4rem] py-[0.0625rem] rounded-ui font-mono text-[0.6875rem] text-muted-foreground bg-muted border border-border whitespace-nowrap shrink-0 max-w-40 truncate"
+                                      title="Max share ratio"
+                                    >
                                       {ratio().toFixed(2)}×
                                     </span>
                                   )}
@@ -297,13 +311,19 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
                                   }
                                 >
                                   {(minutes) => (
-                                    <span class="shoal-limit-chip" title="Max seed time">
+                                    <span
+                                      class="inline-flex items-center px-[0.4rem] py-[0.0625rem] rounded-ui font-mono text-[0.6875rem] text-muted-foreground bg-muted border border-border whitespace-nowrap shrink-0 max-w-40 truncate"
+                                      title="Max seed time"
+                                    >
                                       {formatSeedDuration(minutes())}
                                     </span>
                                   )}
                                 </Show>
                               </div>
-                              <span class="shoal-path" title={tag.targetFolder}>
+                              <span
+                                class="inline-flex items-center gap-[0.3rem] min-w-0 max-w-full font-mono text-[0.6875rem] text-muted-foreground [&>svg]:shrink-0 [&>svg]:text-move"
+                                title={tag.targetFolder}
+                              >
                                 <Show when={tag.autoMoveOnComplete}>
                                   <IconSparkleMove
                                     width={11}
@@ -311,10 +331,10 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
                                     aria-label="Moves here when finished"
                                   />
                                 </Show>
-                                <span>{tag.targetFolder}</span>
+                                <span class="min-w-0 truncate">{tag.targetFolder}</span>
                               </span>
                             </div>
-                            <div class="shoal-row-actions">
+                            <div class="inline-flex gap-1 shrink-0">
                               <Button
                                 type="button"
                                 aria-label={`Edit ${tag.name}`}
@@ -324,7 +344,7 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
                               </Button>
                               <Button
                                 type="button"
-                                class="shoal-danger-btn"
+                                class="hover:border-[color-mix(in_oklab,var(--ui-destructive)_40%,var(--ui-border))] hover:text-destructive"
                                 aria-label={`Delete ${tag.name}`}
                                 onClick={() => props.store.deleteTag(tag.id)}
                               >
@@ -336,7 +356,7 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
                       </For>
                     </div>
                   </Show>
-                  <div class="shoal-dialog-footer">
+                  <div class="flex items-center justify-end gap-2 pt-1 max-[640px]:flex-wrap max-[640px]:[&>[data-slot=button]]:flex-auto max-[640px]:[&_[data-slot=button]]:h-11">
                     <Button type="button" data-variant="solid" onClick={() => openForm(null)}>
                       <IconPlus width={14} height={14} />
                       <span>New Tag</span>
@@ -349,37 +369,42 @@ export function TagManagerDialog(props: TagManagerDialogProps) {
                 <Show
                   when={props.store.moveHistory().length > 0}
                   fallback={
-                    <div class="shoal-empty">
-                      <p>No moves yet.</p>
+                    <div class="m-auto max-w-md px-6 py-10 text-center flex flex-col items-center gap-3">
+                      <p class="m-0 text-muted-foreground text-[0.8125rem]">No moves yet.</p>
                     </div>
                   }
                 >
-                  <div class="shoal-tag-manager-list">
+                  <div class="flex flex-col gap-2 max-h-[min(24rem,50dvh)] overflow-y-auto overscroll-contain">
                     <For each={props.store.moveHistory()}>
                       {(ev) => (
-                        <div class="shoal-tag-manager-item">
-                          <div class="shoal-stack-min">
-                            <span class="shoal-truncate shoal-section-title" title={ev.torrentName}>
+                        <div class="shrink-0 flex items-center justify-between gap-3 px-3 py-2.5 border border-border rounded-ui bg-surface">
+                          <div class="flex flex-col gap-[0.1875rem] min-w-0">
+                            <span
+                              class="min-w-0 truncate text-[0.8125rem] font-semibold"
+                              title={ev.torrentName}
+                            >
                               {ev.torrentName}
                             </span>
-                            <span class="shoal-path" title={`${ev.fromFolder} → ${ev.toFolder}`}>
-                              <span>→ {ev.toFolder}</span>
+                            <span
+                              class="inline-flex items-center gap-[0.3rem] min-w-0 max-w-full font-mono text-[0.6875rem] text-muted-foreground"
+                              title={`${ev.fromFolder} → ${ev.toFolder}`}
+                            >
+                              <span class="min-w-0 truncate">→ {ev.toFolder}</span>
                             </span>
                             <Show when={ev.message}>
-                              <span class="shoal-error-text">{ev.message}</span>
+                              <span class="text-xs text-destructive [overflow-wrap:anywhere]">
+                                {ev.message}
+                              </span>
                             </Show>
                           </div>
-                          <div class="shoal-history-end">
-                            <span class="shoal-limit-chip" title={ev.tagName}>
+                          <div class="flex flex-col items-end gap-[0.2rem] shrink-0">
+                            <span
+                              class="inline-flex items-center px-[0.4rem] py-[0.0625rem] rounded-ui font-mono text-[0.6875rem] text-muted-foreground bg-muted border border-border whitespace-nowrap shrink-0 max-w-40 truncate"
+                              title={ev.tagName}
+                            >
                               {ev.reason === "auto-tag" ? ev.tagName || "Auto" : "Manual"}
                             </span>
-                            <span
-                              class="mono"
-                              style={{
-                                "font-size": "0.6875rem",
-                                color: "var(--ui-muted-foreground)",
-                              }}
-                            >
+                            <span class="font-mono tabular-nums text-[0.6875rem] text-muted-foreground">
                               {formatRelativeTime(ev.timestamp)}
                             </span>
                           </div>
