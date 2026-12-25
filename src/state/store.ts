@@ -1075,7 +1075,11 @@ export function createShoalStore() {
       }, intervalMs)
       const stateSyncTimer = window.setInterval(() => {
         if (cancelled || !companionAvailable()) return
-        if (persistQueued || persistInFlight || persistDirty || lastPersistFailed) return
+        if (lastPersistFailed && !persistInFlight && !persistQueued) {
+          void writeShoalState()
+          return
+        }
+        if (persistQueued || persistInFlight || persistDirty) return
         const genBeforeFetch = localStateMutationGen
         void fetchCompanionState().then((res) => {
           if (cancelled || !res.ok) return
@@ -1486,22 +1490,42 @@ export function createShoalStore() {
   ): Promise<boolean> {
     if (!text) return false
     try {
-      if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
-        throw new Error("Clipboard unavailable on this origin (requires HTTPS or localhost)")
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+        toaster(successTitle, successDesc ? { description: successDesc } : undefined)
+        return true
       }
-      await navigator.clipboard.writeText(text)
-      toaster(successTitle, successDesc ? { description: successDesc } : undefined)
-      return true
-    } catch (err) {
-      toaster("Copy failed", {
-        type: "error",
-        description:
-          err instanceof Error && err.message
-            ? err.message
-            : "Clipboard permission was denied.",
-      })
-      return false
+    } catch {
+      // Fall through to legacy textarea copy fallback on insecure LAN origins.
     }
+
+    if (typeof document !== "undefined") {
+      try {
+        const textarea = document.createElement("textarea")
+        textarea.value = text
+        textarea.setAttribute("readonly", "")
+        textarea.style.position = "fixed"
+        textarea.style.opacity = "0"
+        textarea.style.pointerEvents = "none"
+        document.body.appendChild(textarea)
+        textarea.select()
+        textarea.setSelectionRange(0, text.length)
+        const copied = document.execCommand("copy")
+        textarea.remove()
+        if (copied) {
+          toaster(successTitle, successDesc ? { description: successDesc } : undefined)
+          return true
+        }
+      } catch {
+        // Fall through to showing text in toast.
+      }
+    }
+
+    toaster("Copy failed", {
+      type: "error",
+      description: text,
+    })
+    return false
   }
 
   async function copyPlaylistUrl(id: number) {
