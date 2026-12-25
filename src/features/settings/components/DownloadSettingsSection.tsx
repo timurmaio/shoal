@@ -10,6 +10,7 @@ import {
 } from "@ui-sdk/solid/segmented-control"
 import { Switch, SwitchThumb } from "@ui-sdk/solid/switch"
 import type { DiskUsageInfo, FolderPlace } from "../../../shared/api/rqbit-client"
+import { IconAlert } from "../../../shared/components/Icons"
 import type { SeedLimitAction } from "../../../shared/types/shoal"
 import { formatBytes, normalizeFolderPath } from "../../../shared/utils/format"
 import type { ShoalStore } from "../../../state/store"
@@ -156,13 +157,40 @@ export function DownloadSettingsSection(props: DownloadSettingsSectionProps) {
               Browse…
             </Button>
           </div>
-          <FieldDescription class="tabular-nums">
-            <Show when={disk()} fallback="New torrents are saved here.">
-              {(info) =>
-                `${formatBytes(info().availableBytes)} free of ${formatBytes(info().totalBytes)}`
-              }
-            </Show>
-          </FieldDescription>
+          <Show
+            when={disk()?.mounted === false ? disk() : null}
+            fallback={
+              <FieldDescription class="tabular-nums">
+                <Show when={disk()} fallback="New torrents are saved here.">
+                  {(info) =>
+                    `${formatBytes(info().availableBytes)} free of ${formatBytes(info().totalBytes)}`
+                  }
+                </Show>
+              </FieldDescription>
+            }
+          >
+            {(info) => (
+              <div
+                role="status"
+                class="flex items-start gap-2 px-2.5 py-2 rounded-ui border border-[color-mix(in_oklab,var(--shoal-paused)_35%,var(--ui-border))] bg-[color-mix(in_oklab,var(--shoal-paused)_10%,var(--ui-background))] text-xs leading-[1.4]"
+              >
+                <span class="text-paused shrink-0 mt-0.5 inline-flex items-center">
+                  <IconAlert width={14} height={14} />
+                </span>
+                <span class="min-w-0 [overflow-wrap:anywhere]">
+                  External drive{" "}
+                  <strong class="font-semibold">
+                    "{info().driveName || "External drive"}"
+                  </strong>{" "}
+                  is currently disconnected (
+                  <span class="font-mono text-[0.6875rem]">
+                    {info().mountRoot || info().path}
+                  </span>
+                  ).
+                </span>
+              </div>
+            )}
+          </Show>
         </Field>
 
         <PlaceChips places={places()} onPick={browse} />

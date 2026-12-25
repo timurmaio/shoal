@@ -2,6 +2,11 @@ import { createEffect, createMemo, createSignal, flush } from "solid-js"
 import { createToaster } from "@ui-sdk/solid/toast"
 import { fetchEngineStatus, updateEngineConfig } from "../features/settings/api/engine-client"
 import { adoptStarterTags, isAbsoluteFolder, rebaseTags, STARTER_TAGS } from "../features/tags/utils/tag-folders"
+import {
+  applyTagRestore,
+  captureDeletedTag,
+  type DeletedTagSnapshot,
+} from "../features/tags/utils/tag-undo"
 import { evaluateSeedLimit, resolveEffectiveSeedLimit } from "../features/torrents/utils/seed-limits"
 import {
   buildBasicAuthHeader,
@@ -492,8 +497,23 @@ export function createShoalStore() {
     persistShoalState()
   }
 
+  function restoreDeletedTag(snapshot: DeletedTagSnapshot) {
+    if (tags().some((t) => t.id === snapshot.tag.id)) return
+    const restored = applyTagRestore(tags(), torrentTags(), snapshot)
+    setTags(restored.tags)
+    setTorrentTags(restored.torrentTags)
+    if (snapshot.wasActiveFilter) {
+      setActiveTagId(snapshot.tag.id)
+    }
+    persistShoalState()
+    toaster("Tag restored", {
+      description: `Restored "${snapshot.tag.name}"`,
+    })
+  }
+
   function deleteTag(tagId: string) {
-    const target = tags().find((t) => t.id === tagId)
+    const snapshot = captureDeletedTag(tags(), torrentTags(), activeTagId(), tagId)
+    if (!snapshot) return
     setTags(tags().filter((t) => t.id !== tagId))
     const nextMap: Record<string, string[]> = {}
     for (const [hash, list] of Object.entries(torrentTags())) {
@@ -503,9 +523,20 @@ export function createShoalStore() {
     setTorrentTags(nextMap)
     if (activeTagId() === tagId) setActiveTagId(null)
     persistShoalState()
-    if (target) {
-      toaster("Tag removed", { description: target.name })
-    }
+
+    const count = snapshot.assignedHashes.length
+    const description =
+      count > 0
+        ? `Removed "${snapshot.tag.name}" from ${count} ${count === 1 ? "torrent" : "torrents"}`
+        : `Removed "${snapshot.tag.name}"`
+    toaster("Tag deleted", {
+      description,
+      duration: 8000,
+      action: {
+        label: "Undo",
+        onAction: () => restoreDeletedTag(snapshot),
+      },
+    })
   }
 
   function recordMoveEvent(event: Omit<MoveEvent, "id" | "timestamp">) {
@@ -1334,6 +1365,7 @@ export function createShoalStore() {
     toggleTagForTorrent,
     saveTag,
     deleteTag,
+    restoreDeletedTag,
     moveTorrent,
     refreshNow,
     startTorrent,
