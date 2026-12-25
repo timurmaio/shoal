@@ -228,7 +228,9 @@ async function executeMoveTorrent(body: MoveRequestBody) {
   }
 
   const addParams = new URLSearchParams({
-    overwrite: "false",
+    // Files are already moved into targetFolder; rqbit requires overwrite=true to
+    // re-attach & checksum-verify existing files on disk instead of failing with "file exists".
+    overwrite: "true",
     output_folder: targetFolder,
   })
   if (body.resumeAfterMove === false) {
@@ -240,7 +242,6 @@ async function executeMoveTorrent(body: MoveRequestBody) {
 
   let readdRes: Response
   if (torrentBytes && torrentBytes.byteLength > 0) {
-    addParams.set("is_url", "false")
     readdRes = await fetch(`${rqbitBase}/torrents?${addParams.toString()}`, {
       method: "POST",
       headers: {
@@ -261,11 +262,15 @@ async function executeMoveTorrent(body: MoveRequestBody) {
     })
   }
 
-  let newId: number | null = null
-  if (readdRes.ok) {
-    const added = (await readdRes.json()) as { id?: number | null }
-    newId = added.id ?? null
+  if (!readdRes.ok) {
+    const errText = await readdRes.text().catch(() => "")
+    throw new Error(
+      `Files moved to ${targetFolder}, but rqbit failed to re-add torrent (${readdRes.status}): ${errText || readdRes.statusText}`
+    )
   }
+
+  const added = (await readdRes.json()) as { id?: number | null }
+  const newId = added.id ?? null
 
   return {
     ok: true,
