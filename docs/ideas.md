@@ -3,8 +3,8 @@
 ## Packaging & Distribution (v1.1+)
 
 - **Single standalone binary (`bun run compile`):**
-  - Embed the built Vite `dist/` assets directly into the Bun executable (`bun build --compile`) so `shoal` runs as a single self-contained binary without needing a cloned repo or `node_modules` at runtime.
-  - Ensure `server/index.ts` serves embedded assets when running as a compiled binary and falls back to `dist/` on disk during local dev.
+  - Embed the built Vite `apps/web/dist/` assets directly into the Bun executable (`bun build --compile`) so `shoal` runs as a single self-contained binary without needing a cloned repo or `node_modules` at runtime.
+  - Ensure `apps/server/src/index.ts` serves embedded assets when running as a compiled binary and falls back to `apps/web/dist/` on disk during local dev.
   - Ensure `shoal service install` points `launchd` at the stable binary path (e.g. `/opt/homebrew/bin/shoal`) when installed via Homebrew.
 
 - **Homebrew formula (`shoal.rb`) & automated releases:**

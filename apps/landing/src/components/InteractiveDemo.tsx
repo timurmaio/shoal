@@ -26,6 +26,7 @@ export interface DemoTorrent {
   peers: number
   eta: string
   ratio: number
+  maxRatio: number
   folder: string
   autoMoveTo?: string
   seedRule: string
@@ -40,6 +41,8 @@ interface DemoTag {
   folder: string
   autoMove: boolean
   regex: string
+  maxRatio: number
+  seedRule: string
 }
 
 const DEMO_TAGS: DemoTag[] = [
@@ -50,6 +53,8 @@ const DEMO_TAGS: DemoTag[] = [
     folder: "/Volumes/WD_BLACK/Movies",
     autoMove: true,
     regex: "2160p|1080p|Remux",
+    maxRatio: 2.0,
+    seedRule: "Ratio 2.00 -> Pause",
   },
   {
     id: "linux",
@@ -58,6 +63,8 @@ const DEMO_TAGS: DemoTag[] = [
     folder: "/Volumes/WD_BLACK/ISOs",
     autoMove: true,
     regex: "ubuntu|debian|archlinux|fedora",
+    maxRatio: 3.0,
+    seedRule: "Ratio 3.00 or 7d -> Pause",
   },
   {
     id: "audio",
@@ -66,6 +73,8 @@ const DEMO_TAGS: DemoTag[] = [
     folder: "/Volumes/WD_BLACK/Music",
     autoMove: true,
     regex: "FLAC|24bit|Vinyl",
+    maxRatio: 1.5,
+    seedRule: "Ratio 1.50 -> Remove (keep files)",
   },
 ]
 
@@ -82,6 +91,7 @@ const INITIAL_TORRENTS: DemoTorrent[] = [
     peers: 38,
     eta: "36s",
     ratio: 0.42,
+    maxRatio: 2.0,
     folder: "~/Downloads/incomplete",
     autoMoveTo: "/Volumes/WD_BLACK/Movies",
     seedRule: "Ratio 2.00 -> Pause",
@@ -100,6 +110,7 @@ const INITIAL_TORRENTS: DemoTorrent[] = [
     peers: 19,
     eta: "Seeding",
     ratio: 1.68,
+    maxRatio: 3.0,
     folder: "/Volumes/WD_BLACK/ISOs",
     seedRule: "Ratio 3.00 or 7d -> Pause",
     infoHash: "4c19e0f27ab8d3541c92a0e77b6f4a8d2c1e9f03",
@@ -117,6 +128,7 @@ const INITIAL_TORRENTS: DemoTorrent[] = [
     peers: 14,
     eta: "39s",
     ratio: 0.19,
+    maxRatio: 1.5,
     folder: "~/Downloads/incomplete",
     autoMoveTo: "/Volumes/WD_BLACK/Music",
     seedRule: "Ratio 1.50 -> Remove (keep files)",
@@ -135,6 +147,7 @@ const INITIAL_TORRENTS: DemoTorrent[] = [
     peers: 0,
     eta: "Ratio reached",
     ratio: 2.01,
+    maxRatio: 2.0,
     folder: "/Volumes/WD_BLACK/ISOs",
     seedRule: "Limit enforced (2.00 ratio)",
     infoHash: "e2d4f8a109c7b3658a1f4d2e9c0b7a5d3f8e1c2a",
@@ -142,9 +155,8 @@ const INITIAL_TORRENTS: DemoTorrent[] = [
   },
 ]
 
-const EXTRA_TORRENTS: Omit<DemoTorrent, "id">[] = [
+const EXTRA_TORRENTS: Array<Omit<DemoTorrent, "id">> = [
   {
-    id: 0,
     name: "Sintel.2010.2160p.OpenMovie.HDR.MKV",
     tagId: "movies",
     status: "downloading",
@@ -155,12 +167,13 @@ const EXTRA_TORRENTS: Omit<DemoTorrent, "id">[] = [
     peers: 27,
     eta: "2m 14s",
     ratio: 0.08,
+    maxRatio: 2.0,
     folder: "~/Downloads/incomplete",
     autoMoveTo: "/Volumes/WD_BLACK/Movies",
     seedRule: "Ratio 2.00 -> Pause",
     infoHash: "b1c2d3e4f5a60718293a4b5c6d7e8f901a2b3c4d",
     pieceSeed: 89,
-  } as Omit<DemoTorrent, "id">,
+  },
   {
     name: "archlinux-2026.12.01-x86_64.iso",
     tagId: "linux",
@@ -172,6 +185,7 @@ const EXTRA_TORRENTS: Omit<DemoTorrent, "id">[] = [
     peers: 42,
     eta: "34s",
     ratio: 0.14,
+    maxRatio: 3.0,
     folder: "~/Downloads/incomplete",
     autoMoveTo: "/Volumes/WD_BLACK/ISOs",
     seedRule: "Ratio 3.00 -> Pause",
@@ -182,7 +196,7 @@ const EXTRA_TORRENTS: Omit<DemoTorrent, "id">[] = [
 
 interface InteractiveDemoProps {
   onNotify: (title: string, detail?: string) => void
-  addTrigger: () => number
+  addTrigger: number
 }
 
 function buildPieceCells(progress: number, seed: number): boolean[] {
@@ -242,7 +256,7 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
 
   let lastTrigger = 0
   createEffect(
-    () => props.addTrigger(),
+    () => props.addTrigger,
     (val) => {
       if (val > lastTrigger) {
         lastTrigger = val
@@ -255,39 +269,63 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
     () => undefined,
     () => {
       const timer = window.setInterval(() => {
-        setTorrents((prev) =>
-          prev.map((t) => {
-            if (t.status === "downloading") {
-              const jitter = (Math.random() - 0.45) * 4.5
-              const nextDown = Math.max(8, Math.min(72, Number((t.downMbps + jitter).toFixed(1))))
-              const nextUp = Math.max(1.2, Math.min(14, Number((t.upMbps + (Math.random() - 0.5) * 1.1).toFixed(1))))
-              const nextProgress = Math.min(100, Number((t.progress + 0.55).toFixed(1)))
-              if (nextProgress >= 100) {
-                return {
-                  ...t,
-                  progress: 100,
-                  status: "seeding",
-                  downMbps: 0,
-                  upMbps: Math.max(6.4, nextUp),
-                  eta: "Seeding",
-                  folder: t.autoMoveTo || t.folder,
-                  autoMoveTo: undefined,
-                }
+        const nextList = torrents().map((t): DemoTorrent => {
+          if (t.status === "downloading") {
+            const jitter = (Math.random() - 0.45) * 4.5
+            const nextDown = Math.max(8, Math.min(72, Number((t.downMbps + jitter).toFixed(1))))
+            const nextUp = Math.max(
+              1.2,
+              Math.min(14, Number((t.upMbps + (Math.random() - 0.5) * 1.1).toFixed(1)))
+            )
+            const nextProgress = Math.min(100, Number((t.progress + 0.55).toFixed(1)))
+            if (nextProgress >= 100) {
+              return {
+                ...t,
+                progress: 100,
+                status: "seeding",
+                downMbps: 0,
+                upMbps: Math.max(6.4, nextUp),
+                peers: Math.max(12, t.peers),
+                eta: "Seeding",
+                folder: t.autoMoveTo || t.folder,
+                autoMoveTo: undefined,
               }
-              return { ...t, progress: nextProgress, downMbps: nextDown, upMbps: nextUp }
             }
-            if (t.status === "seeding") {
-              const nextUp = Math.max(3.5, Math.min(22, Number((t.upMbps + (Math.random() - 0.5) * 1.8).toFixed(1))))
-              return { ...t, upMbps: nextUp, ratio: Number((t.ratio + 0.01).toFixed(2)) }
+            return { ...t, progress: nextProgress, downMbps: nextDown, upMbps: nextUp }
+          }
+          if (t.status === "seeding") {
+            const nextRatio = Number((t.ratio + 0.01).toFixed(2))
+            if (nextRatio >= t.maxRatio) {
+              return {
+                ...t,
+                status: "paused",
+                downMbps: 0,
+                upMbps: 0,
+                peers: 0,
+                ratio: nextRatio,
+                eta: "Ratio reached",
+                seedRule: `Limit enforced (${t.maxRatio.toFixed(2)} ratio)`,
+              }
             }
-            return t
-          })
-        )
+            const nextUp = Math.max(
+              3.5,
+              Math.min(22, Number((t.upMbps + (Math.random() - 0.5) * 1.8).toFixed(1)))
+            )
+            return { ...t, upMbps: nextUp, ratio: nextRatio }
+          }
+          return t
+        })
 
-        const list = torrents()
-        const totalDown = list.reduce((acc, t) => acc + (t.status === "downloading" ? t.downMbps : 0), 0)
-        const totalUp = list.reduce((acc, t) => acc + (t.status !== "paused" ? t.upMbps : 0), 0)
-        setSamples((prev) => [...prev.slice(1), { down: totalDown, up: totalUp }])
+        setTorrents(nextList)
+        const totalDownSample = nextList.reduce(
+          (acc, t) => acc + (t.status === "downloading" ? t.downMbps : 0),
+          0
+        )
+        const totalUpSample = nextList.reduce(
+          (acc, t) => acc + (t.status !== "paused" ? t.upMbps : 0),
+          0
+        )
+        setSamples((prev) => [...prev.slice(1), { down: totalDownSample, up: totalUpSample }])
       }, 1500)
 
       return () => window.clearInterval(timer)
@@ -334,8 +372,7 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
     }
   })
 
-  function togglePause(id: number, e: MouseEvent) {
-    e.stopPropagation()
+  function togglePause(id: number) {
     setTorrents((list) =>
       list.map((t) => {
         if (t.id !== id) return t
@@ -346,10 +383,13 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
             status: nextStatus,
             downMbps: nextStatus === "downloading" ? 28.4 : 0,
             upMbps: nextStatus === "seeding" ? 8.2 : 3.1,
+            peers: nextStatus === "seeding" ? 16 : 24,
+            // Manual resume raises demo ceiling slightly so it doesn't re-pause on the next tick.
+            maxRatio: nextStatus === "seeding" && t.ratio >= t.maxRatio ? Number((t.ratio + 1).toFixed(2)) : t.maxRatio,
             eta: nextStatus === "seeding" ? "Seeding" : "1m 08s",
           }
         }
-        return { ...t, status: "paused", downMbps: 0, upMbps: 0, eta: "Paused" }
+        return { ...t, status: "paused", downMbps: 0, upMbps: 0, peers: 0, eta: "Paused" }
       })
     )
   }
@@ -363,6 +403,8 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
         return {
           ...t,
           tagId,
+          maxRatio: tag.maxRatio,
+          seedRule: tag.seedRule,
           autoMoveTo: t.progress < 100 ? tag.folder : undefined,
           folder: t.progress >= 100 ? tag.folder : t.folder,
         }
@@ -384,6 +426,7 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
               status: "seeding",
               downMbps: 0,
               upMbps: 9.8,
+              peers: Math.max(14, t.peers),
               eta: "Seeding",
               folder: dest,
               autoMoveTo: undefined,
@@ -413,7 +456,7 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
       <div class="rounded-2xl border border-border bg-surface shoal-window-shadow overflow-hidden">
         {/* Browser chrome */}
         <div class="flex items-center justify-between gap-3 px-4 py-2.5 border-b border-border bg-sidebar">
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2" aria-hidden="true">
             <span class="size-2.5 rounded-full bg-[#e26449]/75" />
             <span class="size-2.5 rounded-full bg-[#d9a441]/75" />
             <span class="size-2.5 rounded-full bg-[#2f9e6f]/75" />
@@ -464,6 +507,7 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
                 return (
                   <button
                     type="button"
+                    aria-pressed={active() ? "true" : "false"}
                     onClick={() => {
                       setActiveTagId(null)
                       setStatusFilter(item.id)
@@ -478,7 +522,7 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
                       <Icon width={13} height={13} />
                       <span>{item.label}</span>
                     </span>
-                    <span class="font-mono text-[10px] tabular-nums px-1.5 py-0.2 rounded-full bg-muted/80">
+                    <span class="font-mono text-[10px] tabular-nums px-1.5 py-0.5 rounded-full bg-muted/80 leading-none">
                       {item.count()}
                     </span>
                   </button>
@@ -489,7 +533,7 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
             {/* Tags */}
             <div class="flex flex-col gap-0.5">
               <div class="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Tags & Auto-Move
+                Tags &amp; Auto-Move
               </div>
               <For each={DEMO_TAGS}>
                 {(tag) => {
@@ -499,6 +543,7 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
                   return (
                     <button
                       type="button"
+                      aria-pressed={active() ? "true" : "false"}
                       onClick={() => setActiveTagId(active() ? null : tag.id)}
                       onDragOver={(e) => {
                         e.preventDefault()
@@ -543,7 +588,12 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
                   <span class="text-down font-medium">↓ {totalDown().toFixed(1)} MB/s</span>
                   <span class="text-up font-medium">↑ {totalUp().toFixed(1)} MB/s</span>
                 </div>
-                <svg class="w-full h-8 block" viewBox="0 0 180 34" preserveAspectRatio="none">
+                <svg
+                  class="w-full h-8 block"
+                  viewBox="0 0 180 34"
+                  preserveAspectRatio="none"
+                  aria-hidden="true"
+                >
                   <path d={sparkPaths().downArea} fill="var(--shoal-down)" opacity="0.14" />
                   <path
                     d={sparkPaths().downLine}
@@ -592,7 +642,7 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
                   onInput={(e) => setSearch(e.currentTarget.value)}
                   placeholder="Search torrents..."
                   aria-label="Search demo torrents"
-                  class="w-full h-8 pl-8 pr-3 rounded-md border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
+                  class="w-full h-8 pl-8 pr-3 rounded-md border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:border-primary"
                 />
               </div>
 
@@ -617,6 +667,7 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
               {(["all", "downloading", "seeding", "paused"] as const).map((st) => (
                 <button
                   type="button"
+                  aria-pressed={!activeTagId() && statusFilter() === st ? "true" : "false"}
                   onClick={() => {
                     setActiveTagId(null)
                     setStatusFilter(st)
@@ -632,8 +683,12 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
               ))}
             </div>
 
-            {/* Rows */}
-            <div class="flex-1 p-3 flex flex-col gap-2 overflow-y-auto max-h-[24rem]">
+            {/* Rows — keyed by stable id so rows update in place across live ticks */}
+            <div
+              role="list"
+              aria-label="Demo torrents"
+              class="flex-1 p-3 flex flex-col gap-2 overflow-y-auto max-h-[24rem]"
+            >
               <Show
                 when={filtered().length > 0}
                 fallback={
@@ -642,116 +697,122 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
                   </div>
                 }
               >
-                <For each={filtered()}>
+                <For each={filtered()} keyed={(t) => t.id}>
                   {(t) => {
-                    const tag = () => tagFor(t.tagId)
-                    const isSelected = () => inspected()?.id === t.id
+                    const tag = createMemo(() => tagFor(t().tagId))
+                    const isSelected = createMemo(() => inspected()?.id === t().id)
                     return (
                       <div
-                        role="button"
-                        tabindex={0}
+                        role="listitem"
                         draggable="true"
                         onDragStart={(e) => {
-                          e.dataTransfer?.setData("text/shoal-demo-id", String(t.id))
+                          e.dataTransfer?.setData("text/shoal-demo-id", String(t().id))
                         }}
                         onDragEnd={() => setDragOverTagId(null)}
-                        onClick={() => setSelectedId(t.id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter" || e.key === " ") {
-                            e.preventDefault()
-                            setSelectedId(t.id)
-                          }
-                        }}
-                        class={`group rounded-lg border px-3 py-2.5 transition cursor-pointer bg-surface hover:bg-hover ${
+                        class={`group rounded-lg border px-3 py-2.5 transition bg-surface hover:bg-hover ${
                           isSelected()
                             ? "border-primary shadow-[inset_0_0_0_1px_var(--ui-primary)] bg-selected/60"
                             : "border-border"
                         }`}
                       >
-                        <div class="flex items-start justify-between gap-2.5">
-                          <div class="flex items-start gap-2.5 min-w-0">
-                            <button
-                              type="button"
-                              onClick={(e) => togglePause(t.id, e)}
-                              aria-label={t.status === "paused" ? `Resume ${t.name}` : `Pause ${t.name}`}
-                              title={t.status === "paused" ? "Resume torrent" : "Pause torrent"}
-                              class={`mt-0.5 size-7 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition hover:scale-105 ${
-                                t.status === "downloading"
-                                  ? "text-down border-down/35 bg-down/10"
-                                  : t.status === "seeding"
-                                    ? "text-up border-up/35 bg-up/10"
-                                    : "text-paused border-paused/35 bg-paused/10"
-                              }`}
-                            >
-                              <Show when={t.status === "paused"} fallback={<IconPause width={12} height={12} />}>
-                                <IconPlay width={12} height={12} />
-                              </Show>
-                            </button>
-
-                            <div class="min-w-0">
-                              <div class="text-[13px] font-medium text-foreground truncate">
-                                {t.name}
-                              </div>
-                              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1 text-[11px] text-muted-foreground">
-                                <Show when={tag()}>
-                                  {(tg) => (
-                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted text-foreground/90 font-medium text-[10px]">
-                                      <span class="size-1.5 rounded-full" style={{ background: tg().color }} />
-                                      {tg().name}
-                                    </span>
-                                  )}
-                                </Show>
-                                <span class="font-mono text-[10.5px] tabular-nums">{t.sizeLabel}</span>
-                                <Show when={t.autoMoveTo}>
-                                  <span class="inline-flex items-center gap-1 font-mono text-[10.5px] text-move truncate">
-                                    <IconSparkleMove width={10} height={10} />
-                                    <span class="truncate">{t.autoMoveTo}</span>
-                                  </span>
-                                </Show>
-                                <Show when={!t.autoMoveTo}>
-                                  <span class="inline-flex items-center gap-1 font-mono text-[10.5px] truncate">
-                                    <IconFolder width={10} height={10} />
-                                    <span class="truncate">{t.folder}</span>
-                                  </span>
-                                </Show>
-                              </div>
-                            </div>
-                          </div>
-
-                          <div class="text-right shrink-0 font-mono text-[11px] tabular-nums">
-                            <div
-                              class={`font-semibold ${
-                                t.status === "downloading"
-                                  ? "text-down"
-                                  : t.status === "seeding"
-                                    ? "text-up"
-                                    : "text-paused"
-                              }`}
-                            >
-                              {t.progress.toFixed(t.progress === 100 ? 0 : 1)}%
-                            </div>
-                            <div class="text-[10px] text-muted-foreground mt-0.5">
-                              {t.status === "downloading"
-                                ? `↓ ${t.downMbps.toFixed(1)} MB/s`
-                                : t.status === "seeding"
-                                  ? `↑ ${t.upMbps.toFixed(1)} MB/s`
-                                  : t.eta}
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Progress Bar */}
-                        <div class="mt-2 h-1.5 w-full rounded-full bg-muted overflow-hidden">
-                          <div
-                            class={`h-full rounded-full transition-[width] duration-700 ${
-                              t.status === "downloading"
-                                ? "bg-down"
-                                : t.status === "seeding"
-                                  ? "bg-up"
-                                  : "bg-paused"
+                        <div class="flex items-start gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => togglePause(t().id)}
+                            aria-label={t().status === "paused" ? `Resume ${t().name}` : `Pause ${t().name}`}
+                            title={t().status === "paused" ? "Resume torrent" : "Pause torrent"}
+                            class={`mt-0.5 size-7 rounded-md border flex items-center justify-center shrink-0 cursor-pointer transition hover:scale-105 ${
+                              t().status === "downloading"
+                                ? "text-down border-down/35 bg-down/10"
+                                : t().status === "seeding"
+                                  ? "text-up border-up/35 bg-up/10"
+                                  : "text-paused border-paused/35 bg-paused/10"
                             }`}
-                            style={{ width: `${t.progress}%` }}
-                          />
+                          >
+                            <Show when={t().status === "paused"} fallback={<IconPause width={12} height={12} />}>
+                              <IconPlay width={12} height={12} />
+                            </Show>
+                          </button>
+
+                          <button
+                            type="button"
+                            aria-pressed={isSelected() ? "true" : "false"}
+                            onClick={() => setSelectedId(t().id)}
+                            class="flex-1 min-w-0 text-left cursor-pointer rounded-sm"
+                          >
+                            <div class="flex items-start justify-between gap-2.5">
+                              <div class="min-w-0">
+                                <div class="text-[13px] font-medium text-foreground truncate">
+                                  {t().name}
+                                </div>
+                                <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 mt-1 text-[11px] text-muted-foreground">
+                                  <Show when={tag()}>
+                                    {(tg) => (
+                                      <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted text-foreground/90 font-medium text-[10px]">
+                                        <span class="size-1.5 rounded-full" style={{ background: tg().color }} />
+                                        {tg().name}
+                                      </span>
+                                    )}
+                                  </Show>
+                                  <span class="font-mono text-[10.5px] tabular-nums">{t().sizeLabel}</span>
+                                  <Show when={t().autoMoveTo}>
+                                    <span class="inline-flex items-center gap-1 font-mono text-[10.5px] text-move truncate">
+                                      <IconSparkleMove width={10} height={10} />
+                                      <span class="truncate">{t().autoMoveTo}</span>
+                                    </span>
+                                  </Show>
+                                  <Show when={!t().autoMoveTo}>
+                                    <span class="inline-flex items-center gap-1 font-mono text-[10.5px] truncate">
+                                      <IconFolder width={10} height={10} />
+                                      <span class="truncate">{t().folder}</span>
+                                    </span>
+                                  </Show>
+                                </div>
+                              </div>
+
+                              <div class="text-right shrink-0 font-mono text-[11px] tabular-nums">
+                                <div
+                                  class={`font-semibold ${
+                                    t().status === "downloading"
+                                      ? "text-down"
+                                      : t().status === "seeding"
+                                        ? "text-up"
+                                        : "text-paused"
+                                  }`}
+                                >
+                                  {t().progress.toFixed(t().progress === 100 ? 0 : 1)}%
+                                </div>
+                                <div class="text-[10px] text-muted-foreground mt-0.5">
+                                  {t().status === "downloading"
+                                    ? `↓ ${t().downMbps.toFixed(1)} MB/s`
+                                    : t().status === "seeding"
+                                      ? `↑ ${t().upMbps.toFixed(1)} MB/s`
+                                      : t().eta}
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Progress Bar */}
+                            <div
+                              role="progressbar"
+                              aria-label={`${t().name} progress`}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-valuenow={Math.round(t().progress)}
+                              class="mt-2 h-1.5 w-full rounded-full bg-muted overflow-hidden"
+                            >
+                              <div
+                                class={`h-full rounded-full transition-[width] duration-700 ${
+                                  t().status === "downloading"
+                                    ? "bg-down"
+                                    : t().status === "seeding"
+                                      ? "bg-up"
+                                      : "bg-paused"
+                                }`}
+                                style={{ width: `${t().progress}%` }}
+                              />
+                            </div>
+                          </button>
                         </div>
                       </div>
                     )
@@ -762,7 +823,7 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
           </div>
 
           {/* Inspector Drawer Preview */}
-          <aside class="border-t lg:border-t-0 lg:border-l border-border bg-sidebar p-3.5 flex flex-col gap-3.5 text-xs">
+          <aside class="border-t lg:border-t-0 lg:border-l border-border bg-sidebar p-3.5 flex flex-col gap-3 text-xs">
             <Show when={inspected()}>
               {(item) => {
                 const cells = createMemo(() => buildPieceCells(item().progress, item().pieceSeed))
@@ -787,7 +848,7 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
                       </div>
                     </div>
 
-                    {/* Piece Availability Map */}
+                    {/* Piece Availability Map — index-keyed */}
                     <div>
                       <div class="flex items-center justify-between text-[10px] font-mono text-muted-foreground mb-1.5">
                         <span>Piece map</span>
@@ -795,15 +856,48 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
                           {finished() ? "96 / 96" : `${cells().filter(Boolean).length} / 96`}
                         </span>
                       </div>
-                      <div class="grid grid-cols-12 gap-[2px] p-2 rounded-lg border border-border bg-surface">
-                        <For each={cells()}>
+                      <div
+                        role="img"
+                        aria-label={`Piece availability map: ${finished() ? 96 : cells().filter(Boolean).length} of 96 buckets`}
+                        class="grid grid-cols-12 gap-[2px] p-2 rounded-lg border border-border bg-surface"
+                      >
+                        <For each={cells()} keyed={false}>
                           {(have) => (
                             <span
                               class={`aspect-square rounded-[1.5px] ${
-                                have && finished() ? "bg-up" : have ? "bg-down" : "bg-muted"
+                                have() && finished() ? "bg-up" : have() ? "bg-down" : "bg-muted"
                               }`}
                             />
                           )}
+                        </For>
+                      </div>
+                    </div>
+
+                    {/* Tag switcher (works on mobile & keyboard too) */}
+                    <div>
+                      <div class="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold mb-1.5">
+                        Tag &amp; Folder
+                      </div>
+                      <div class="flex flex-wrap gap-1">
+                        <For each={DEMO_TAGS}>
+                          {(tg) => {
+                            const active = () => item().tagId === tg.id
+                            return (
+                              <button
+                                type="button"
+                                aria-pressed={active() ? "true" : "false"}
+                                onClick={() => assignTag(item().id, tg.id)}
+                                class={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10.5px] cursor-pointer transition ${
+                                  active()
+                                    ? "bg-selected border-primary/45 text-foreground font-medium"
+                                    : "bg-surface border-border text-muted-foreground hover:text-foreground hover:bg-hover"
+                                }`}
+                              >
+                                <span class="size-1.5 rounded-full" style={{ background: tg.color }} />
+                                <span>{tg.name}</span>
+                              </button>
+                            )
+                          }}
                         </For>
                       </div>
                     </div>
@@ -841,7 +935,8 @@ export function InteractiveDemo(props: InteractiveDemoProps) {
 
                     <div class="mt-auto flex items-center gap-1.5 text-[10.5px] text-muted-foreground">
                       <IconCheckCircle width={13} height={13} class="text-up shrink-0" />
-                      <span>Drag any row onto a sidebar tag</span>
+                      <span class="hidden lg:inline">Drag a row to a tag or pick above</span>
+                      <span class="lg:hidden">Switch tags or simulate finish above</span>
                     </div>
                   </>
                 )

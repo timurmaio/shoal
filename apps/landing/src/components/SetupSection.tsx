@@ -1,4 +1,4 @@
-import { createSignal, For } from "solid-js"
+import { createEffect, createSignal, For } from "solid-js"
 import { IconCheck, IconCopy, IconShield, IconTerminal, IconWifi } from "./Icons"
 
 type TabId = "quickstart" | "macmini" | "doctor"
@@ -14,12 +14,14 @@ const TABS: SetupTab[] = [
   {
     id: "quickstart",
     label: "Quick Start",
-    commandToCopy: "brew install rqbit && bun install && bun start",
+    commandToCopy:
+      "git clone https://github.com/timurmaio/shoal.git && cd shoal && bun install && bun start",
     lines: [
       { text: "# 1. Install rqbit (macOS / Linux)", tone: "muted" },
       { prompt: "$", text: "brew install rqbit", tone: "normal" },
       { text: "", tone: "muted" },
-      { text: "# 2. Install workspace dependencies & launch all-in-one server", tone: "muted" },
+      { text: "# 2. Clone Shoal & launch the all-in-one server", tone: "muted" },
+      { prompt: "$", text: "git clone https://github.com/timurmaio/shoal.git && cd shoal", tone: "normal" },
       { prompt: "$", text: "bun install && bun start", tone: "normal" },
       { text: "", tone: "muted" },
       { text: "Shoal server listening on http://localhost:3031 (bound 0.0.0.0:3031)", tone: "up" },
@@ -49,8 +51,8 @@ const TABS: SetupTab[] = [
         tone: "normal",
       },
       { text: "", tone: "muted" },
-      { text: "Installed launchd service dev.shoal.server", tone: "up" },
-      { text: "  Plist:  ~/Library/LaunchAgents/dev.shoal.server.plist", tone: "muted" },
+      { text: "Installed launchd service io.shoal.server", tone: "up" },
+      { text: "  Plist:  ~/Library/LaunchAgents/io.shoal.server.plist", tone: "muted" },
       { text: "  Config: ~/.shoal/config.json", tone: "accent" },
     ],
   },
@@ -72,20 +74,50 @@ const TABS: SetupTab[] = [
 ]
 
 interface SetupSectionProps {
-  onCopy: (text: string, label: string) => void
+  onCopy: (text: string, label: string) => Promise<boolean>
 }
 
 export function SetupSection(props: SetupSectionProps) {
   const [activeTab, setActiveTab] = createSignal<TabId>("quickstart")
   const [copied, setCopied] = createSignal(false)
+  let copyTimer: number | undefined
 
   const currentTab = () => TABS.find((t) => t.id === activeTab()) ?? TABS[0]
 
-  function handleCopy() {
+  createEffect(
+    () => undefined,
+    () => () => {
+      if (copyTimer) window.clearTimeout(copyTimer)
+    }
+  )
+
+  function selectTab(id: TabId) {
+    if (copyTimer) window.clearTimeout(copyTimer)
+    setActiveTab(id)
+    setCopied(false)
+  }
+
+  function handleTabKeyDown(e: KeyboardEvent, idx: number) {
+    if (e.key === "ArrowRight") {
+      e.preventDefault()
+      const next = TABS[(idx + 1) % TABS.length]
+      selectTab(next.id)
+      document.getElementById(`setup-tab-${next.id}`)?.focus()
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault()
+      const prev = TABS[(idx - 1 + TABS.length) % TABS.length]
+      selectTab(prev.id)
+      document.getElementById(`setup-tab-${prev.id}`)?.focus()
+    }
+  }
+
+  async function handleCopy() {
     const tab = currentTab()
-    props.onCopy(tab.commandToCopy, `${tab.label} command copied`)
+    const ok = await props.onCopy(tab.commandToCopy, `${tab.label} command copied`)
+    if (!ok) return
+    if (copyTimer) window.clearTimeout(copyTimer)
     setCopied(true)
-    window.setTimeout(() => setCopied(false), 1800)
+    copyTimer = window.setTimeout(() => setCopied(false), 1800)
   }
 
   return (
@@ -163,30 +195,36 @@ export function SetupSection(props: SetupSectionProps) {
           {/* Right Interactive Terminal */}
           <div class="rounded-2xl border border-border bg-surface shoal-window-shadow overflow-hidden">
             <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-b border-border bg-sidebar">
-              <div class="flex items-center gap-1">
+              <div role="tablist" aria-label="Setup commands" class="flex items-center gap-1">
                 <For each={TABS}>
-                  {(tab) => (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(tab.id)
-                        setCopied(false)
-                      }}
-                      class={`px-3 py-1.5 rounded-md text-xs font-medium transition cursor-pointer border ${
-                        activeTab() === tab.id
-                          ? "bg-surface text-foreground border-border shadow-xs"
-                          : "text-muted-foreground hover:text-foreground border-transparent"
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  )}
+                  {(tab, idx) => {
+                    const selected = () => activeTab() === tab.id
+                    return (
+                      <button
+                        id={`setup-tab-${tab.id}`}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected() ? "true" : "false"}
+                        aria-controls={`setup-panel-${tab.id}`}
+                        tabindex={selected() ? 0 : -1}
+                        onClick={() => selectTab(tab.id)}
+                        onKeyDown={(e) => handleTabKeyDown(e, idx())}
+                        class={`px-3 py-1.5 rounded-md text-xs font-medium transition cursor-pointer border ${
+                          selected()
+                            ? "bg-surface text-foreground border-border shadow-xs"
+                            : "text-muted-foreground hover:text-foreground border-transparent"
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    )
+                  }}
                 </For>
               </div>
 
               <button
                 type="button"
-                onClick={handleCopy}
+                onClick={() => void handleCopy()}
                 class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border bg-background text-xs font-mono text-muted-foreground hover:text-foreground hover:border-input transition cursor-pointer"
               >
                 {copied() ? <IconCheck width={13} height={13} class="text-up" /> : <IconCopy width={13} height={13} />}
@@ -194,12 +232,17 @@ export function SetupSection(props: SetupSectionProps) {
               </button>
             </div>
 
-            <div class="p-5 font-mono text-[12.5px] leading-relaxed bg-background overflow-x-auto min-h-[16.5rem]">
+            <div
+              id={`setup-panel-${currentTab().id}`}
+              role="tabpanel"
+              aria-labelledby={`setup-tab-${currentTab().id}`}
+              class="p-5 font-mono text-[12.5px] leading-relaxed bg-background overflow-x-auto min-h-[17.5rem]"
+            >
               <For each={currentTab().lines}>
                 {(line) => (
                   <div class="min-h-[1.35em] whitespace-pre">
                     {line.prompt && (
-                      <span class="text-coral select-none mr-2 font-semibold">{line.prompt}</span>
+                      <span class="text-coral-text select-none mr-2 font-semibold">{line.prompt}</span>
                     )}
                     <span
                       class={

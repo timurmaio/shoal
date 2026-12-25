@@ -474,7 +474,7 @@ async function readdTorrentToRqbit(options: {
         ...options.authHeaders,
         "Content-Type": "application/x-bittorrent",
       },
-      body: options.torrentBytes,
+      body: new Uint8Array(options.torrentBytes),
     })
   }
 
@@ -488,12 +488,19 @@ async function readdTorrentToRqbit(options: {
   })
 }
 
+interface MoveExecutionResult {
+  ok: true
+  movedCount: number
+  fromFolder: string
+  toFolder: string
+  newId: number | null
+  preservedMetadata: boolean
+}
+
 async function executeMoveTorrent(
   body: MoveRequestBody,
-  registerResolvedHash?: (
-    hash: string
-  ) => Promise<Awaited<ReturnType<typeof executeMoveTorrent>>> | null
-) {
+  registerResolvedHash?: (hash: string) => Promise<MoveExecutionResult> | null
+): Promise<MoveExecutionResult> {
   const rqbitBase = resolveRqbitBaseUrl(body.rqbitUrl)
   const targetFolder = path.resolve(expandHomeDir(body.targetFolder.trim()))
   await assertSafeFilesystemPath(targetFolder)
