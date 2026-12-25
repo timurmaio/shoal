@@ -476,7 +476,7 @@ export function InspectorDrawer(props: InspectorDrawerProps) {
                       >
                         {(d) => (
                           <FileTree
-                            files={d().files}
+                            files={d().files ?? []}
                             fileProgress={t().stats?.file_progress}
                             selectedIndices={includedFileIndices()}
                             onSelectionChange={handleFileSelectionChange}

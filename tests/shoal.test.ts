@@ -3,21 +3,24 @@ import { buildFileTree, collectTreeFileIds } from "../src/features/torrents/util
 import {
   describeSeedLimit,
   evaluateSeedLimit,
+  hoursInputToMinutes,
   resolveEffectiveSeedLimit,
   type EffectiveSeedLimit,
   type SeedLimitSettings,
 } from "../src/features/torrents/utils/seed-limits"
 import { buildBasicAuthHeader } from "../src/shared/api/rqbit-client"
 import type { TorrentFile, TorrentListItem } from "../src/shared/types/rqbit"
-import type { TagDefinition } from "../src/shared/types/shoal"
+import type { StatusFilter, TagDefinition } from "../src/shared/types/shoal"
 import {
   buildMagnetLink,
   computeOnlyFilesParam,
   formatBytes,
   formatEta,
   formatRatio,
+  formatUptime,
   getStatusLabel,
   isMediaFile,
+  matchesStatusFilter,
   normalizeFolderPath,
   parseMagnetDisplayName,
 } from "../src/shared/utils/format"
@@ -49,6 +52,79 @@ describe("format utilities", () => {
     expect(isMediaFile("movie.mkv")).toBe(true)
     expect(isMediaFile("notes.txt")).toBe(false)
     expect(normalizeFolderPath("/downloads/movies///")).toBe("/downloads/movies")
+    expect(normalizeFolderPath("/downloads//movies///action/")).toBe("/downloads/movies/action")
+    expect(normalizeFolderPath("")).toBe("")
+    expect(normalizeFolderPath("   ")).toBe("")
+    expect(normalizeFolderPath("/")).toBe("/")
+    expect(normalizeFolderPath("///")).toBe("/")
+  })
+
+  test("handles formatUptime edge cases and floors fractional seconds", () => {
+    expect(formatUptime(Number.NaN)).toBe("0s")
+    expect(formatUptime(-5)).toBe("0s")
+    expect(formatUptime(Number.POSITIVE_INFINITY)).toBe("0s")
+    expect(formatUptime(42.9)).toBe("42s")
+    expect(formatUptime(125.7)).toBe("2m")
+    expect(formatUptime(3665)).toBe("1h 1m")
+    expect(formatUptime(90_000)).toBe("1d 1h")
+  })
+
+  test("parses magnet display name even when tracker URLs contain '?'", () => {
+    const magnet =
+      "magnet:?xt=urn:btih:a94a8fe5ccb19ba61c4c0873d391e987982fbbd3&tr=http://tracker.example/announce?passkey=xyz123&dn=Shoal+Release"
+    expect(parseMagnetDisplayName(magnet)).toBe("Shoal Release")
+    expect(parseMagnetDisplayName("magnet:invalid")).toBeNull()
+  })
+
+  test("matchesStatusFilter keeps sidebar counts and filtered lists in parity", () => {
+    const erroredFinished: TorrentListItem = {
+      id: 1,
+      info_hash: "err1",
+      name: "Errored Finished",
+      output_folder: "/downloads",
+      total_pieces: 1,
+      stats: {
+        state: "error",
+        error: "disk full",
+        file_progress: [],
+        progress_bytes: 100,
+        finished: true,
+        total_bytes: 100,
+        live: null,
+      },
+    }
+    const missingStats: TorrentListItem = {
+      id: 2,
+      info_hash: "no-stats",
+      name: "No Stats",
+      output_folder: "/downloads",
+      total_pieces: 1,
+    }
+    const pausedFinished: TorrentListItem = {
+      id: 3,
+      info_hash: "done-paused",
+      name: "Completed Paused",
+      output_folder: "/downloads",
+      total_pieces: 1,
+      stats: {
+        state: "paused",
+        error: null,
+        file_progress: [],
+        progress_bytes: 100,
+        finished: true,
+        total_bytes: 100,
+        live: null,
+      },
+    }
+
+    const filters: StatusFilter[] = ["all", "downloading", "seeding", "completed", "paused", "error"]
+    expect(filters.filter((f) => matchesStatusFilter(erroredFinished, f))).toEqual(["all", "error"])
+    expect(filters.filter((f) => matchesStatusFilter(missingStats, f))).toEqual(["all", "paused"])
+    expect(filters.filter((f) => matchesStatusFilter(pausedFinished, f))).toEqual([
+      "all",
+      "completed",
+      "paused",
+    ])
   })
 
   test("omits only_files when all non-padding files are selected", () => {
@@ -99,6 +175,29 @@ describe("file tree builder", () => {
     expect(tree.dirs.map((d) => d.name)).toEqual(["Season 1"])
     expect(tree.dirs[0].dirs.map((d) => d.name)).toEqual(["Subtitles"])
     expect(collectTreeFileIds(tree).sort()).toEqual([0, 1, 2])
+  })
+
+  test("filters empty segments inside file components", () => {
+    const files: TorrentFile[] = [
+      {
+        name: "Season 1/E01.mkv",
+        components: ["", "Season 1", "", "E01.mkv", ""],
+        length: 500,
+        included: true,
+        attributes: { symlink: false, hidden: false, padding: false, executable: false },
+      },
+      {
+        name: "nested/file.txt",
+        components: ["", ""],
+        length: 10,
+        included: true,
+        attributes: { symlink: false, hidden: false, padding: false, executable: false },
+      },
+    ]
+    const tree = buildFileTree(files, [500, 10])
+    expect(tree.dirs.map((d) => d.name)).toEqual(["nested", "Season 1"])
+    expect(tree.dirs[0].files.map((f) => f.name)).toEqual(["file.txt"])
+    expect(tree.dirs[1].files.map((f) => f.name)).toEqual(["E01.mkv"])
   })
 })
 
@@ -293,5 +392,13 @@ describe("seed limits", () => {
     expect(verdict.reason).toBeUndefined()
     expect(verdict.currentRatio).toBe(5)
     expect(verdict.seededMinutes).toBe(300)
+  })
+
+  test("hoursInputToMinutes rounds tiny positive values up to at least 1 minute", () => {
+    expect(hoursInputToMinutes("0.005")).toBe(1)
+    expect(hoursInputToMinutes("1.5")).toBe(90)
+    expect(hoursInputToMinutes("0")).toBeNull()
+    expect(hoursInputToMinutes("-1")).toBeNull()
+    expect(hoursInputToMinutes("")).toBeNull()
   })
 })

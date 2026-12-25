@@ -161,7 +161,7 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
     setInspecting(true)
     try {
       const res = await props.store.inspectBeforeAdd(source)
-      setPreviewFiles(res.details.files)
+      setPreviewFiles(res.details.files ?? [])
       setPreviewName(res.details.name)
       setPreviewSeenPeers(res.seen_peers ? res.seen_peers.slice(0, 32) : null)
       setSelectedFileIndices(getNonPaddingFileIndices(res.details.files))

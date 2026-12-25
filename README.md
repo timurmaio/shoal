@@ -30,11 +30,13 @@ bun run doctor
 
 You can also pass flags via the CLI (`bun run shoal -- --help`):
 
+- `--host <addr>` — Server bind host (default: `0.0.0.0`)
+- `--port <port>` — Shoal HTTP port (default: `3031`)
 - `--download-dir <dir>` — Default `rqbit` download folder
 - `--bind-device <iface>` — Bind BitTorrent traffic to a specific network interface (e.g. `en0`)
-- `--port <port>` — Shoal HTTP port (default: `3031`)
 - `--listen-port <port>` — `rqbit` BitTorrent listen port (default: `4240`)
 - `--data-dir <dir>` — Config, state, logs, and `rqbit` session directory (default: `~/.shoal`)
+- `--rqbit-bin <path>` — Explicit path to the `rqbit` binary
 - `--no-rqbit` — Connect to an existing external `rqbit` instance instead of spawning one
 
 ## Mac mini Setup
@@ -53,8 +55,10 @@ You can also pass flags via the CLI (`bun run shoal -- --help`):
 ## Development
 
 ```bash
-bun run dev       # Vite dev server on http://localhost:3031 with Shoal API middleware
+bun run dev       # Vite dev server on http://localhost:3031 with Shoal API proxy middleware
 bun test          # Run unit & integration tests
 bun run typecheck # TypeScript check
 bun run build     # Production frontend build
 ```
+
+> **Note:** `bun run dev` runs the Vite UI and companion API/proxy middleware only—it does not start `RqbitSupervisor` or `ShoalAutomationEngine`. Use `bun start` (or `bun run server`) when you want the managed `rqbit` engine and 24/7 server automation.

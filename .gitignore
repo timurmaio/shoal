@@ -2,4 +2,6 @@ node_modules/
 dist/
 .shoal-state.json
 .shoal-watch.json
+.shoal-*.tmp
+*.shoal-*.tmp
 .DS_Store
