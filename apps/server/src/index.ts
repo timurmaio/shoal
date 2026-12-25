@@ -29,7 +29,8 @@ const MIME_TYPES: Record<string, string> = {
 
 async function resolveDistDir(): Promise<string> {
   const candidates = [
-    path.resolve(import.meta.dir, "../dist"),
+    path.resolve(import.meta.dir, "../../web/dist"),
+    path.resolve(process.cwd(), "apps/web/dist"),
     path.resolve(process.cwd(), "dist"),
   ]
   for (const candidate of candidates) {

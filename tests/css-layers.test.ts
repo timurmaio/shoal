@@ -3,7 +3,8 @@ import { readdirSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 
 const root = resolve(import.meta.dir, "..")
-const tokensCss = readFileSync(resolve(root, "src/styles/tokens.css"), "utf8")
+const webRoot = resolve(root, "apps/web")
+const tokensCss = readFileSync(resolve(webRoot, "src/styles/tokens.css"), "utf8")
 
 describe("CSS cascade layers", () => {
   test("imports ui-sdk layer.css before Tailwind, then web.css into components", () => {
@@ -30,9 +31,9 @@ describe("CSS cascade layers", () => {
     const exitCode = await build.exited
     expect(exitCode).toBe(0)
 
-    const cssFile = readdirSync(resolve(root, "dist/assets")).find((name) => name.endsWith(".css"))
+    const cssFile = readdirSync(resolve(webRoot, "dist/assets")).find((name) => name.endsWith(".css"))
     expect(cssFile).toBeTruthy()
-    const css = readFileSync(resolve(root, "dist/assets", cssFile!), "utf8")
+    const css = readFileSync(resolve(webRoot, "dist/assets", cssFile!), "utf8")
 
     const uiSdk = css.indexOf("@layer ui-sdk")
     const base = css.indexOf("@layer base")

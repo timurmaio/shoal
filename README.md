@@ -52,13 +52,28 @@ You can also pass flags via the CLI (`bun run shoal -- --help`):
    Manage the service with `bun run service:status` and `bun run service:uninstall`.
 4. **Zero-password local access**: Shoal requires no HTTP Basic Auth for local Mac mini / LAN servers. If you ever enable Basic Auth on an external `rqbit` instance, fill in the username and password under **Settings → Connection → Use a different rqbit server**.
 
+## Monorepo Structure
+
+```
+apps/
+  web/       # @shoal/web — Solid 2.0 + UI SDK web client
+  landing/   # @shoal/landing — Marketing landing page (static build ready)
+  server/    # @shoal/server — All-in-one server, CLI, rqbit supervisor & 24/7 automation
+packages/
+  shared/    # @shoal/shared — Shared TypeScript types & seed-limit logic
+tests/       # Unit & integration tests across the workspace
+```
+
 ## Development
 
 ```bash
-bun run dev       # Vite dev server on http://localhost:3031 with Shoal API proxy middleware
-bun test          # Run unit & integration tests
-bun run typecheck # TypeScript check
-bun run build     # Production frontend build
+bun run dev           # Vite dev server for @shoal/web on http://localhost:3031 with API proxy
+bun run dev:landing   # Vite dev server for @shoal/landing on http://localhost:3032
+bun test              # Run unit & integration tests
+bun run typecheck     # TypeScript check across all workspaces
+bun run build         # Production build for @shoal/web
+bun run build:landing # Static production build for @shoal/landing (apps/landing/dist)
+bun run build:all     # Build both @shoal/web and @shoal/landing
 ```
 
 > **Note:** `bun run dev` runs the Vite UI and companion API/proxy middleware only—it does not start `RqbitSupervisor` or `ShoalAutomationEngine`. Use `bun start` (or `bun run server`) when you want the managed `rqbit` engine and 24/7 server automation.

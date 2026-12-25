@@ -1,0 +1,215 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-background: var(--ui-background);
+  --color-foreground: var(--ui-foreground);
+  --color-muted: var(--ui-muted);
+  --color-muted-foreground: var(--ui-muted-foreground);
+  --color-border: var(--ui-border);
+  --color-input: var(--ui-input);
+  --color-primary: var(--ui-primary);
+  --color-primary-foreground: var(--ui-primary-foreground);
+  --color-destructive: var(--ui-destructive);
+  --color-ring: var(--ui-ring);
+
+  --color-surface: var(--shoal-surface);
+  --color-sidebar: var(--shoal-sidebar);
+  --color-hover: var(--shoal-hover);
+  --color-selected: var(--shoal-selected);
+  --color-down: var(--shoal-down);
+  --color-up: var(--shoal-up);
+  --color-paused: var(--shoal-paused);
+  --color-move: var(--shoal-move);
+  --color-coral: var(--shoal-logo-coral);
+  --color-teal: var(--shoal-logo-teal);
+
+  --font-sans: var(--ui-font-sans);
+  --font-serif: var(--ui-font-serif);
+  --font-mono: var(--ui-font-mono);
+
+  --radius-ui: var(--ui-radius);
+  --ease-shoal: var(--shoal-ease-out);
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Warm coastal paper in light mode (matching favicon.svg #f7f6f2), deep lagoon in dark mode */
+  --ui-background: light-dark(#f7f6f2, #10171f);
+  --ui-foreground: light-dark(#17272e, #eef4f6);
+  --ui-muted: light-dark(#ecebe4, #1b2632);
+  --ui-muted-foreground: light-dark(#546870, #8fa6b2);
+  --ui-border: light-dark(#e0dfd6, #243342);
+  --ui-input: light-dark(#c5c9c4, #364a5d);
+  --ui-primary: light-dark(#1a5d69, #4ecdc4);
+  --ui-primary-foreground: light-dark(#fbfbf8, #0d1d24);
+  --ui-destructive: light-dark(#cc4836, #ee7766);
+  --ui-ring: light-dark(#1a5d69, #4ecdc4);
+
+  --ui-radius: 0.625rem;
+  --ui-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ui-font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --ui-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --shoal-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --shoal-surface: light-dark(#fdfcf9, #151f29);
+  --shoal-sidebar: light-dark(#f2f1ea, #111922);
+  --shoal-hover: light-dark(#eaeae1, #1d2a37);
+  --shoal-selected: light-dark(#e3eff0, #17303a);
+  --shoal-down: light-dark(#1a7382, #4ecdc4);
+  --shoal-up: light-dark(#24825c, #4fd19b);
+  --shoal-paused: light-dark(#b0741f, #e8b35a);
+  --shoal-move: light-dark(#4e5ec9, #8898f7);
+  --shoal-logo-coral: light-dark(#e26449, #f0795d);
+  --shoal-logo-teal: light-dark(#1a5d69, #4ecdc4);
+  --shoal-logo-detail: light-dark(#f7f6f2, #f5f7f8);
+  --shoal-logo-pupil: light-dark(#1a5d69, #10242e);
+
+  --shoal-shadow-lg:
+    0 1px 2px light-dark(rgba(23, 39, 46, 0.05), rgba(0, 0, 0, 0.45)),
+    0 24px 60px -18px light-dark(rgba(26, 93, 105, 0.14), rgba(0, 0, 0, 0.7));
+  --shoal-shadow-sm:
+    0 1px 2px light-dark(rgba(23, 39, 46, 0.04), rgba(0, 0, 0, 0.32)),
+    0 8px 24px -10px light-dark(rgba(26, 93, 105, 0.09), rgba(0, 0, 0, 0.48));
+}
+
+[data-color-scheme="light"] {
+  color-scheme: light;
+}
+
+[data-color-scheme="dark"] {
+  color-scheme: dark;
+}
+
+@keyframes shoal-swim {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  50% {
+    transform: translateX(2.4px);
+  }
+}
+
+@keyframes shoal-drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(10px, -4px, 0);
+  }
+}
+
+@keyframes shoal-drift-slow {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-12px, 5px, 0);
+  }
+}
+
+@keyframes pulse-soft {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.84);
+  }
+}
+
+@keyframes float-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    background: var(--ui-background);
+    color: var(--ui-foreground);
+    font-family: var(--ui-font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    overflow-x: hidden;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--shoal-logo-coral) 22%, transparent);
+    color: var(--ui-foreground);
+  }
+}
+
+/* Soft nautical dot-chart pattern instead of harsh grid */
+.shoal-sea-dots {
+  background-image: radial-gradient(
+    color-mix(in oklab, var(--shoal-logo-teal) 24%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 28px 28px;
+  mask-image: radial-gradient(ellipse 80% 65% at 50% 10%, black 25%, transparent 100%);
+}
+
+.shoal-brand-swim:hover .shoal-fish-big,
+.shoal-brand-swim[data-active="true"] .shoal-fish-big {
+  animation: shoal-swim 2.6s ease-in-out infinite;
+}
+
+.shoal-brand-swim:hover .shoal-fish-mini,
+.shoal-brand-swim[data-active="true"] .shoal-fish-mini {
+  animation: shoal-swim 2.6s ease-in-out 0.35s infinite;
+}
+
+.shoal-drift {
+  animation: shoal-drift 7.5s ease-in-out infinite;
+}
+
+.shoal-drift-slow {
+  animation: shoal-drift-slow 9.5s ease-in-out infinite;
+}
+
+.shoal-pulse {
+  animation: pulse-soft 2.4s ease-in-out infinite;
+}
+
+.shoal-window-shadow {
+  box-shadow: var(--shoal-shadow-lg);
+}
+
+.shoal-card-shadow {
+  box-shadow: var(--shoal-shadow-sm);
+}
+
+.shoal-toast-in {
+  animation: float-in 200ms var(--shoal-ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .shoal-brand-swim .shoal-fish-big,
+  .shoal-brand-swim .shoal-fish-mini,
+  .shoal-drift,
+  .shoal-drift-slow,
+  .shoal-pulse,
+  .shoal-toast-in {
+    animation: none !important;
+  }
+}

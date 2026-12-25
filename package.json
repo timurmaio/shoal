@@ -3,31 +3,31 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "dev": "bun --filter @shoal/web dev",
+    "dev:web": "bun --filter @shoal/web dev",
+    "dev:landing": "bun --filter @shoal/landing dev",
+    "build": "bun --filter @shoal/web build",
+    "build:web": "bun --filter @shoal/web build",
+    "build:landing": "bun --filter @shoal/landing build",
+    "build:all": "bun --filter @shoal/web build && bun --filter @shoal/landing build",
+    "preview": "bun --filter @shoal/web preview",
+    "preview:landing": "bun --filter @shoal/landing preview",
+    "typecheck": "bun --filter @shoal/shared typecheck && bun --filter @shoal/web typecheck && bun --filter @shoal/landing typecheck",
     "test": "bun test",
-    "server": "bun run server/index.ts",
-    "shoal": "bun run server/cli.ts",
-    "start": "bun --bun run build && bun run server/cli.ts start",
-    "service:install": "bun run server/cli.ts service install",
-    "service:uninstall": "bun run server/cli.ts service uninstall",
-    "service:status": "bun run server/cli.ts service status",
-    "doctor": "bun run server/cli.ts doctor"
-  },
-  "dependencies": {
-    "@solidjs/web": "^2.0.0",
-    "@ui-sdk/core": "latest",
-    "@ui-sdk/solid": "latest",
-    "solid-js": "^2.0.0"
+    "server": "bun run apps/server/src/index.ts",
+    "shoal": "bun run apps/server/src/cli.ts",
+    "start": "bun --bun run build && bun run apps/server/src/cli.ts start",
+    "service:install": "bun run apps/server/src/cli.ts service install",
+    "service:uninstall": "bun run apps/server/src/cli.ts service uninstall",
+    "service:status": "bun run apps/server/src/cli.ts service status",
+    "doctor": "bun run apps/server/src/cli.ts doctor"
   },
   "devDependencies": {
-    "@solidjs/vite-plugin": "latest",
-    "@tailwindcss/vite": "^4.3.5",
-    "tailwindcss": "^4.3.5",
-    "typescript": "^5.8.0",
-    "vite": "latest"
+    "typescript": "^5.8.0"
   }
 }

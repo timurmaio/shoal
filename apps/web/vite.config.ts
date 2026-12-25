@@ -1,7 +1,7 @@
 import tailwindcss from "@tailwindcss/vite"
 import solid from "@solidjs/vite-plugin"
 import { defineConfig, type Plugin } from "vite"
-import { handleShoalApiRequest } from "./server/middleware.ts"
+import { handleShoalApiRequest } from "@shoal/server/middleware"
 
 function shoalCompanionPlugin(): Plugin {
   const middleware: Parameters<NonNullable<Plugin["configureServer"]>>[0]["middlewares"]["use"] extends (

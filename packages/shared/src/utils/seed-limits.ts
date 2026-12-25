@@ -1,5 +1,5 @@
-import type { TorrentListItem, TorrentStats } from "../../../shared/types/rqbit"
-import type { AppSettings, SeedLimitAction, TagDefinition } from "../../../shared/types/shoal"
+import type { TorrentListItem, TorrentStats } from "../types/rqbit.ts"
+import type { AppSettings, SeedLimitAction, TagDefinition } from "../types/shoal.ts"
 
 export interface EffectiveSeedLimit {
   maxRatio: number | null

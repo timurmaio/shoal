@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { buildFileTree, collectTreeFileIds } from "../src/features/torrents/utils/file-tree"
+import { buildFileTree, collectTreeFileIds } from "../apps/web/src/features/torrents/utils/file-tree"
 import {
   describeSeedLimit,
   evaluateSeedLimit,
@@ -7,10 +7,12 @@ import {
   resolveEffectiveSeedLimit,
   type EffectiveSeedLimit,
   type SeedLimitSettings,
-} from "../src/features/torrents/utils/seed-limits"
-import { buildBasicAuthHeader } from "../src/shared/api/rqbit-client"
-import type { TorrentFile, TorrentListItem } from "../src/shared/types/rqbit"
-import type { StatusFilter, TagDefinition } from "../src/shared/types/shoal"
+  type StatusFilter,
+  type TagDefinition,
+  type TorrentFile,
+  type TorrentListItem,
+} from "../packages/shared/src/index.ts"
+import { buildBasicAuthHeader } from "../apps/web/src/shared/api/rqbit-client"
 import {
   buildMagnetLink,
   computeOnlyFilesParam,
@@ -23,7 +25,7 @@ import {
   matchesStatusFilter,
   normalizeFolderPath,
   parseMagnetDisplayName,
-} from "../src/shared/utils/format"
+} from "../apps/web/src/shared/utils/format"
 
 const makeFile = (name: string, length: number, padding = false): TorrentFile => ({
   name,

@@ -1,0 +1,29 @@
+{
+  "name": "@shoal/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./cli": "./src/cli.ts",
+    "./middleware": "./src/middleware.ts",
+    "./automation": "./src/automation.ts",
+    "./config": "./src/config.ts",
+    "./drives": "./src/drives.ts",
+    "./service": "./src/service.ts",
+    "./supervisor": "./src/supervisor.ts"
+  },
+  "scripts": {
+    "start": "bun run src/cli.ts start",
+    "server": "bun run src/index.ts",
+    "shoal": "bun run src/cli.ts",
+    "service:install": "bun run src/cli.ts service install",
+    "service:uninstall": "bun run src/cli.ts service uninstall",
+    "service:status": "bun run src/cli.ts service status",
+    "doctor": "bun run src/cli.ts doctor",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@shoal/shared": "workspace:*"
+  }
+}

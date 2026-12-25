@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { Readable } from "node:stream"
-import { ShoalAutomationEngine, type MoveTorrentRequest } from "../server/automation.ts"
+import { ShoalAutomationEngine, type MoveTorrentRequest } from "../apps/server/src/automation.ts"
 import {
   assertDriveMounted,
   checkMountAvailability,
@@ -9,9 +9,9 @@ import {
   extractExternalMountRoot,
   type DriveStatFn,
   type DriveStatResult,
-} from "../server/drives.ts"
-import { handleShoalApiRequest } from "../server/middleware.ts"
-import type { TorrentListItem } from "../src/shared/types/rqbit.ts"
+} from "../apps/server/src/drives.ts"
+import { handleShoalApiRequest } from "../apps/server/src/middleware.ts"
+import type { TorrentListItem } from "../packages/shared/src/index.ts"
 
 function makeStat(dev: number, isDir = true): DriveStatResult {
   return {

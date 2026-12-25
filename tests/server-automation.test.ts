@@ -3,9 +3,8 @@ import {
   ShoalAutomationEngine,
   type MoveTorrentRequest,
   type MoveTorrentResult,
-} from "../server/automation.ts"
-import type { TorrentListItem } from "../src/shared/types/rqbit.ts"
-import type { TagDefinition } from "../src/shared/types/shoal.ts"
+} from "../apps/server/src/automation.ts"
+import type { TagDefinition, TorrentListItem } from "../packages/shared/src/index.ts"
 
 function makeTorrent(overrides: Partial<TorrentListItem> & {
   id: number

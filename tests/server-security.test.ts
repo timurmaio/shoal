@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 import os from "node:os"
 import path from "node:path"
 import { Readable } from "node:stream"
-import { getDefaultServerConfig } from "../server/config.ts"
+import { getDefaultServerConfig } from "../apps/server/src/config.ts"
 import {
   handleMoveTorrent,
   handleShoalApiRequest,
@@ -12,8 +12,8 @@ import {
   setShoalRuntimeContext,
   stopWatchFolder,
   updateShoalState,
-} from "../server/middleware.ts"
-import { RqbitSupervisor } from "../server/supervisor.ts"
+} from "../apps/server/src/middleware.ts"
+import { RqbitSupervisor } from "../apps/server/src/supervisor.ts"
 
 interface InvokeOptions {
   body?: unknown

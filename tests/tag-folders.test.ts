@@ -7,8 +7,8 @@ import {
   rebaseTags,
   STARTER_TAGS,
   tagsLeftBehind,
-} from "../src/features/tags/utils/tag-folders"
-import { formatBytes, progressTone } from "../src/shared/utils/format"
+} from "../apps/web/src/features/tags/utils/tag-folders"
+import { formatBytes, progressTone } from "../apps/web/src/shared/utils/format"
 
 const folders = (tags: Array<{ targetFolder: string }>) => tags.map((tag) => tag.targetFolder)
 
