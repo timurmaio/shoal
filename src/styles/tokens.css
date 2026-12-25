@@ -1,0 +1,90 @@
+@import "@ui-sdk/core/layer.css";
+@import "@ui-sdk/core/web.css";
+
+:root {
+  color-scheme: light dark;
+
+  --ui-background: light-dark(oklch(0.988 0.003 220), oklch(0.145 0.011 235));
+  --ui-foreground: light-dark(oklch(0.17 0.016 235), oklch(0.96 0.005 220));
+  --ui-muted: light-dark(oklch(0.952 0.006 220), oklch(0.205 0.013 235));
+  --ui-muted-foreground: light-dark(oklch(0.45 0.015 230), oklch(0.71 0.012 225));
+  --ui-border: light-dark(oklch(0.895 0.008 225), oklch(0.275 0.014 235));
+  --ui-input: light-dark(oklch(0.76 0.012 225), oklch(0.4 0.016 230));
+  --ui-primary: light-dark(oklch(0.44 0.105 202), oklch(0.76 0.115 192));
+  --ui-primary-foreground: light-dark(oklch(0.99 0.003 200), oklch(0.14 0.018 225));
+  --ui-destructive: light-dark(oklch(0.54 0.21 25), oklch(0.7 0.175 23));
+  --ui-ring: light-dark(oklch(0.48 0.105 202), oklch(0.74 0.115 192));
+  --ui-ring-border: light-dark(oklch(0.48 0.105 202), oklch(0.74 0.115 192));
+  --ui-overlay: light-dark(oklch(0.14 0.02 235 / 0.35), oklch(0.05 0.015 235 / 0.65));
+  --ui-shadow:
+    0 1px 2px light-dark(oklch(0.15 0.02 235 / 0.06), oklch(0 0 0 / 0.45)),
+    0 12px 32px -10px light-dark(oklch(0.15 0.02 235 / 0.14), oklch(0 0 0 / 0.65));
+
+  --ui-radius: 0.375rem;
+  --ui-spacing: 0.25rem;
+  --ui-font-size: 0.8125rem;
+  --ui-line-height: 1.48;
+  --ui-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ui-font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Sidebar brand and topbar share this, so their bottom borders meet at the seam. */
+  --shoal-header-height: 3.5rem;
+  --shoal-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+
+  --shoal-surface: light-dark(oklch(0.996 0.002 220), oklch(0.172 0.012 235));
+  --shoal-sidebar: light-dark(oklch(0.968 0.005 222), oklch(0.128 0.011 236));
+  --shoal-hover: light-dark(oklch(0.956 0.008 218), oklch(0.215 0.014 235));
+  --shoal-selected: light-dark(oklch(0.935 0.024 202), oklch(0.235 0.032 205));
+  --shoal-down: light-dark(oklch(0.46 0.12 202), oklch(0.76 0.125 192));
+  --shoal-up: light-dark(oklch(0.46 0.13 158), oklch(0.74 0.14 156));
+  --shoal-paused: light-dark(oklch(0.52 0.115 72), oklch(0.77 0.125 78));
+  --shoal-move: light-dark(oklch(0.48 0.14 258), oklch(0.74 0.13 255));
+  --shoal-logo-coral: light-dark(#e26449, #f0795d);
+  --shoal-logo-teal: light-dark(#1a5d69, #4ecdc4);
+  --shoal-logo-detail: light-dark(#f7f6f2, #f5f7f8);
+  --shoal-logo-pupil: light-dark(#1a5d69, #10242e);
+}
+
+[data-color-scheme="light"] {
+  color-scheme: light;
+}
+
+[data-color-scheme="dark"] {
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--ui-background);
+  color: var(--ui-foreground);
+  font-family: var(--ui-font-sans);
+  font-size: var(--ui-font-size);
+  line-height: var(--ui-line-height);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overflow: hidden;
+}
+
+.mono {
+  font-family: var(--ui-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}

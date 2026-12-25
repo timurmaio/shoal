@@ -1,0 +1,16 @@
+{
+  "name": "Shoal — rqbit client",
+  "short_name": "Shoal",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#121920",
+  "theme_color": "#1a5d69",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

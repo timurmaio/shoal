@@ -1,0 +1,246 @@
+.folder-picker-dialog[data-slot="dialog-content"] {
+  width: min(36rem, calc(100% - 2rem));
+}
+
+.folder-picker-places {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.folder-picker-place {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  max-width: 14rem;
+  height: 1.75rem;
+  padding-inline: 0.625rem;
+  border: 1px solid var(--ui-border);
+  border-radius: 999px;
+  background: var(--shoal-surface);
+  color: var(--ui-foreground);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--shoal-ease-out),
+    border-color 150ms var(--shoal-ease-out),
+    color 150ms var(--shoal-ease-out);
+}
+
+.folder-picker-place svg {
+  flex-shrink: 0;
+}
+
+.folder-picker-place span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-picker-place[data-kind="drive"] svg {
+  color: var(--ui-primary);
+}
+
+@media (hover: hover) {
+  .folder-picker-place:hover {
+    background: var(--shoal-hover);
+  }
+}
+
+.folder-picker-place[data-active="true"] {
+  background: var(--shoal-selected);
+  border-color: color-mix(in oklab, var(--ui-primary) 45%, var(--ui-border));
+  color: var(--ui-primary);
+}
+
+.folder-picker-place:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+}
+
+.folder-picker-pathbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.375rem;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--shoal-surface);
+}
+
+.folder-picker-up {
+  flex-shrink: 0;
+  min-width: 2.25rem;
+  padding-inline: 0.5rem;
+  font-family: var(--ui-font-mono);
+}
+
+.folder-picker-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+  font-family: var(--ui-font-mono);
+  font-size: 0.75rem;
+}
+
+.folder-picker-crumb-item {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.folder-picker-sep {
+  margin-inline: 0.125rem;
+  color: var(--ui-muted-foreground);
+}
+
+.folder-picker-crumb {
+  border: 0;
+  border-radius: calc(var(--ui-radius) - 0.125rem);
+  background: transparent;
+  color: var(--ui-muted-foreground);
+  font: inherit;
+  padding: 0.125rem 0.25rem;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .folder-picker-crumb:hover {
+    background: var(--shoal-hover);
+    color: var(--ui-foreground);
+  }
+}
+
+.folder-picker-crumb.is-current {
+  color: var(--ui-foreground);
+  font-weight: 600;
+  cursor: default;
+}
+
+.folder-picker-crumb:focus-visible,
+.folder-picker-dir:focus-visible {
+  outline: 2px solid var(--ui-ring);
+  outline-offset: 1px;
+}
+
+.folder-picker-list {
+  display: flex;
+  flex-direction: column;
+  height: min(15rem, 36dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--shoal-surface);
+}
+
+.folder-picker-list {
+  transition: opacity 150ms var(--shoal-ease-out);
+}
+
+/* Waits a moment, so a fast folder never flickers. */
+.folder-picker-list[data-loading="true"] {
+  opacity: 0.6;
+  transition-delay: 150ms;
+}
+
+.folder-picker-dir > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-picker-dir {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 0;
+  border-bottom: 1px solid var(--ui-border);
+  background: transparent;
+  color: var(--ui-foreground);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.folder-picker-dir:last-child {
+  border-bottom: 0;
+}
+
+@media (hover: hover) {
+  .folder-picker-dir:hover {
+    background: var(--shoal-hover);
+  }
+}
+
+.folder-picker-dir svg {
+  flex-shrink: 0;
+  color: var(--shoal-down);
+}
+
+.folder-picker-empty,
+.folder-picker-error {
+  margin: 0;
+  padding: 0.875rem 0.75rem;
+  font-size: 0.75rem;
+}
+
+.folder-picker-empty {
+  color: var(--ui-muted-foreground);
+}
+
+.folder-picker-error {
+  padding: 0;
+  color: var(--ui-destructive);
+  overflow-wrap: anywhere;
+}
+
+.folder-picker-create {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.folder-picker-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.folder-picker-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.folder-picker-meter [data-slot="meter"] {
+  min-width: 0;
+}
+
+.folder-picker-meter [data-slot="meter-value"] {
+  color: var(--ui-muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+
+.folder-picker-meter [data-slot="meter-indicator"] {
+  background: var(--shoal-down);
+}
+
+.folder-picker-meter[data-usage="high"] [data-slot="meter-indicator"] {
+  background: var(--shoal-paused);
+}
+
+.folder-picker-meter[data-usage="critical"] [data-slot="meter-indicator"] {
+  background: var(--ui-destructive);
+}
