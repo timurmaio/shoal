@@ -118,26 +118,32 @@ export function MoveTorrentDialog(props: MoveTorrentDialogProps) {
             }
           />
 
-          <form class="shoal-form-stack" onSubmit={handleMove}>
+          <form class="flex flex-col gap-3.5" onSubmit={handleMove}>
             <Show when={props.store.tags().length > 0}>
-              <div class="shoal-form-stack" style={{ gap: "0.375rem" }}>
-                <span class="shoal-section-title">Tag folders</span>
-                <div class="shoal-move-presets">
+              <div class="flex flex-col gap-1.5">
+                <span class="text-[0.8125rem] font-semibold">Tag folders</span>
+                <div class="flex flex-col gap-1.5 max-h-52 overflow-y-auto overscroll-contain">
                   <For each={props.store.tags()}>
                     {(tag) => (
                       <button
                         type="button"
-                        class="shoal-move-preset-btn"
+                        class="shrink-0 flex items-center gap-2 w-full px-3 py-2 max-[860px]:min-h-11 border border-border rounded-ui bg-surface text-foreground text-left cursor-pointer hover:bg-hover hover:border-input data-[active=true]:bg-selected data-[active=true]:border-primary"
                         data-active={selectedPresetTagId() === tag.id ? "true" : "false"}
                         onClick={() => {
                           setSelectedPresetTagId(tag.id)
                           setTargetFolder(tag.targetFolder)
                         }}
                       >
-                        <span class="shoal-tag-dot" style={{ background: tag.color }} />
-                        <span class="shoal-move-preset-name">{tag.name}</span>
-                        <span class="shoal-path" title={tag.targetFolder}>
-                          <span>{tag.targetFolder}</span>
+                        <span
+                          class="size-[0.5625rem] rounded-full shrink-0"
+                          style={{ background: tag.color }}
+                        />
+                        <span class="flex-[0_1_auto] min-w-0 font-medium truncate">{tag.name}</span>
+                        <span
+                          class="inline-flex items-center gap-[0.3rem] flex-[0_1_auto] min-w-0 max-w-[60%] ms-auto font-mono text-[0.6875rem] text-muted-foreground"
+                          title={tag.targetFolder}
+                        >
+                          <span class="min-w-0 truncate">{tag.targetFolder}</span>
                         </span>
                       </button>
                     )}
@@ -148,7 +154,7 @@ export function MoveTorrentDialog(props: MoveTorrentDialogProps) {
 
             <Field>
               <FieldLabel>Destination Folder</FieldLabel>
-              <div class="shoal-folder-row">
+              <div class="flex items-center gap-2 [&_[data-slot=input]]:flex-1 [&_[data-slot=input]]:min-w-0 max-[640px]:[&_[data-slot=input]]:h-11 max-[640px]:[&_[data-slot=button]]:h-11">
                 <Input
                   required
                   spellcheck={false}
@@ -164,7 +170,7 @@ export function MoveTorrentDialog(props: MoveTorrentDialogProps) {
                   Browse…
                 </Button>
               </div>
-              <FieldDescription class="tabular">
+              <FieldDescription class="tabular-nums">
                 <Show when={folderDisk()} fallback={"\u00a0"}>
                   {(disk) =>
                     `${formatBytes(neededBytes())} to move · ${formatBytes(disk().availableBytes)} free of ${formatBytes(disk().totalBytes)}`
@@ -173,7 +179,10 @@ export function MoveTorrentDialog(props: MoveTorrentDialogProps) {
               </FieldDescription>
               <Show when={folderTooSmall() ? folderDisk() : null}>
                 {(disk) => (
-                  <div class="shoal-space-warning" role="alert">
+                  <div
+                    class="px-3 py-2 rounded-ui border border-[color-mix(in_oklab,var(--ui-destructive)_45%,var(--ui-border))] bg-[color-mix(in_oklab,var(--ui-destructive)_10%,var(--ui-background))] text-destructive text-xs leading-[1.4]"
+                    role="alert"
+                  >
                     Not enough free space. These torrents need {formatBytes(neededBytes())} and this
                     folder has {formatBytes(disk().availableBytes)} free.
                   </div>
@@ -187,8 +196,8 @@ export function MoveTorrentDialog(props: MoveTorrentDialogProps) {
             </Field>
 
             <Show when={selectedPresetTagId()}>
-              <div class="shoal-inline-switch">
-                <span class="shoal-inline-switch-title">Also assign selected tag</span>
+              <div class="flex items-center justify-between gap-3 px-3 py-2.5 border border-border rounded-ui bg-surface [&>[data-slot=switch]]:shrink-0">
+                <span class="font-medium text-[0.8125rem]">Also assign selected tag</span>
                 <Switch
                   aria-label="Also assign selected tag"
                   checked={applyTag()}
@@ -199,8 +208,8 @@ export function MoveTorrentDialog(props: MoveTorrentDialogProps) {
               </div>
             </Show>
 
-            <div class="shoal-inline-switch">
-              <span class="shoal-inline-switch-title">Resume seeding after move</span>
+            <div class="flex items-center justify-between gap-3 px-3 py-2.5 border border-border rounded-ui bg-surface [&>[data-slot=switch]]:shrink-0">
+              <span class="font-medium text-[0.8125rem]">Resume seeding after move</span>
               <Switch
                 aria-label="Resume seeding after move"
                 checked={resumeAfterMove()}
@@ -210,7 +219,7 @@ export function MoveTorrentDialog(props: MoveTorrentDialogProps) {
               </Switch>
             </div>
 
-            <div class="shoal-dialog-footer">
+            <div class="flex items-center justify-end gap-2 pt-1 max-[640px]:flex-wrap max-[640px]:[&>[data-slot=button]]:flex-auto max-[640px]:[&>[data-slot=dialog-close]]:flex-auto max-[640px]:[&_[data-slot=button]]:h-11 max-[640px]:[&_[data-slot=dialog-close]]:h-11">
               <DialogClose>Cancel</DialogClose>
               <Button type="submit" data-variant="solid" disabled={moving()}>
                 <IconFolderMove width={14} height={14} />

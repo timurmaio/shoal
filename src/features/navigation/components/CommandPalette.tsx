@@ -42,7 +42,6 @@ import {
   shortFolder,
 } from "../../../shared/utils/format"
 import type { ShoalStore } from "../../../state/store"
-import "../../../styles/command-palette.css"
 
 const STATUS_FILTERS: readonly StatusFilter[] = [
   "all",
@@ -112,6 +111,15 @@ const THEME_COMMANDS: Array<{
     icon: IconMonitor,
   },
 ]
+
+const CMD_GROUP_LABEL_CLASS =
+  "px-2 pt-2 pb-1 text-muted-foreground text-[0.6875rem] font-semibold tracking-[0.06em] uppercase"
+const CMD_SEP_CLASS = "h-px my-[0.3rem] mx-1.5 bg-border"
+const CMD_ITEM_CLASS = "gap-2.5 min-h-[2.125rem] px-2 rounded-ui"
+const CMD_ICON_CLASS = "w-4 text-muted-foreground"
+const CMD_TEXT_CLASS = "min-w-0 flex-1 truncate"
+const CMD_SHORTCUT_CLASS =
+  "inline-flex items-center justify-center min-w-5 h-5 ms-2 px-[0.3rem] border border-border rounded-[calc(var(--ui-radius)*0.75)] bg-[color-mix(in_oklab,var(--ui-muted)_72%,var(--shoal-surface))] text-muted-foreground font-mono text-[0.6875rem] font-medium leading-none"
 
 type PaletteCommand =
   | { kind: "add-torrent" }
@@ -269,7 +277,7 @@ function torrentGlyph(torrent: TorrentListItem) {
 function CurrentMark(props: { on: boolean }) {
   return (
     <Show when={props.on}>
-      <IconCheck class="shoal-cmd-check" />
+      <IconCheck class="shrink-0 size-3.5 text-primary" />
     </Show>
   )
 }
@@ -296,13 +304,17 @@ export function CommandPalette(props: {
 
   return (
     <Dialog open={props.open} onOpenChange={(next) => props.onOpenChange(next)}>
-      <DialogBackdrop class="shoal-cmd-backdrop" />
-      <DialogContent class="shoal-cmd-dialog">
-        <DialogTitle class="shoal-cmd-title">Command palette</DialogTitle>
-        <Command class="shoal-cmd" onAction={handleAction}>
-          <div class="shoal-cmd-search">
+      <DialogBackdrop class="bg-[color-mix(in_oklab,var(--ui-overlay)_88%,transparent)] transition-none!" />
+      <DialogContent class="shoal-cmd-dialog w-[min(36rem,calc(100vw-2rem))] p-0 gap-0 overflow-hidden border border-border rounded-[calc(var(--ui-radius)*3)] bg-surface shadow-ui text-foreground">
+        <DialogTitle class="sr-only">Command palette</DialogTitle>
+        <Command
+          class="shoal-cmd w-full max-w-none border-0 rounded-none bg-transparent shadow-none text-inherit"
+          onAction={handleAction}
+        >
+          <div class="flex items-center gap-2.5 px-3.5 border-b border-border bg-surface text-muted-foreground [&>svg]:shrink-0 [&>svg]:size-4">
             <IconSearch />
             <CommandInput
+              class="h-[2.875rem] px-0 border-0 bg-transparent text-foreground text-[0.9375rem] tracking-[-0.011em] placeholder:text-muted-foreground"
               aria-label="Search commands"
               placeholder="Search actions, tags, and torrents…"
               autocomplete="off"
@@ -311,53 +323,58 @@ export function CommandPalette(props: {
               spellcheck={false}
             />
           </div>
-          <CommandEmpty class="shoal-cmd-empty">No matching commands.</CommandEmpty>
+          <CommandEmpty>No matching commands.</CommandEmpty>
           <CommandList>
             <CommandGroup>
-              <CommandGroupLabel>Actions</CommandGroupLabel>
+              <CommandGroupLabel class={CMD_GROUP_LABEL_CLASS}>Actions</CommandGroupLabel>
               <CommandItem
+                class={CMD_ITEM_CLASS}
                 value="add-torrent"
                 label="Add Torrent"
                 keywords={["magnet", "upload", "file", "new"]}
                 shortcut="a"
               >
-                <CommandItemIcon>
+                <CommandItemIcon class={CMD_ICON_CLASS}>
                   <IconPlus />
                 </CommandItemIcon>
-                <CommandItemText>Add Torrent</CommandItemText>
-                <CommandShortcut />
+                <CommandItemText class={CMD_TEXT_CLASS}>Add Torrent</CommandItemText>
+                <CommandShortcut class={CMD_SHORTCUT_CLASS} />
               </CommandItem>
               <CommandItem
+                class={CMD_ITEM_CLASS}
                 value="start-paused"
                 label="Start All Paused Torrents"
                 keywords={["resume", "play", "unpause"]}
               >
-                <CommandItemIcon>
+                <CommandItemIcon class={CMD_ICON_CLASS}>
                   <IconPlay />
                 </CommandItemIcon>
-                <CommandItemText>Start All Paused Torrents</CommandItemText>
+                <CommandItemText class={CMD_TEXT_CLASS}>Start All Paused Torrents</CommandItemText>
               </CommandItem>
               <CommandItem
+                class={CMD_ITEM_CLASS}
                 value="pause-active"
                 label="Pause All Active Torrents"
                 keywords={["stop", "halt"]}
               >
-                <CommandItemIcon>
+                <CommandItemIcon class={CMD_ICON_CLASS}>
                   <IconPause />
                 </CommandItemIcon>
-                <CommandItemText>Pause All Active Torrents</CommandItemText>
+                <CommandItemText class={CMD_TEXT_CLASS}>Pause All Active Torrents</CommandItemText>
               </CommandItem>
               <CommandItem
+                class={CMD_ITEM_CLASS}
                 value="manage-tags"
                 label="Manage Tags"
                 keywords={["tags", "folders", "rules", "organize"]}
               >
-                <CommandItemIcon>
+                <CommandItemIcon class={CMD_ICON_CLASS}>
                   <IconTag />
                 </CommandItemIcon>
-                <CommandItemText>Manage Tags</CommandItemText>
+                <CommandItemText class={CMD_TEXT_CLASS}>Manage Tags</CommandItemText>
               </CommandItem>
               <CommandItem
+                class={CMD_ITEM_CLASS}
                 value="settings"
                 label="Settings"
                 keywords={[
@@ -371,23 +388,24 @@ export function CommandPalette(props: {
                   "watch",
                 ]}
               >
-                <CommandItemIcon>
+                <CommandItemIcon class={CMD_ICON_CLASS}>
                   <IconSettings />
                 </CommandItemIcon>
-                <CommandItemText>Settings</CommandItemText>
+                <CommandItemText class={CMD_TEXT_CLASS}>Settings</CommandItemText>
               </CommandItem>
               <For each={VIEW_COMMANDS}>
                 {(item) => (
                   <CommandItem
+                    class={CMD_ITEM_CLASS}
                     value={`view:${item.id}`}
                     label={item.label}
                     keywords={item.keywords}
                     data-current={viewMode() === item.id ? "true" : "false"}
                   >
-                    <CommandItemIcon>
+                    <CommandItemIcon class={CMD_ICON_CLASS}>
                       <item.icon />
                     </CommandItemIcon>
-                    <CommandItemText>{item.label}</CommandItemText>
+                    <CommandItemText class={CMD_TEXT_CLASS}>{item.label}</CommandItemText>
                     <CurrentMark on={viewMode() === item.id} />
                   </CommandItem>
                 )}
@@ -395,47 +413,50 @@ export function CommandPalette(props: {
               <For each={THEME_COMMANDS}>
                 {(item) => (
                   <CommandItem
+                    class={CMD_ITEM_CLASS}
                     value={`theme:${item.id}`}
                     label={item.label}
                     keywords={item.keywords}
                     data-current={colorScheme() === item.id ? "true" : "false"}
                   >
-                    <CommandItemIcon>
+                    <CommandItemIcon class={CMD_ICON_CLASS}>
                       <item.icon />
                     </CommandItemIcon>
-                    <CommandItemText>{item.label}</CommandItemText>
+                    <CommandItemText class={CMD_TEXT_CLASS}>{item.label}</CommandItemText>
                     <CurrentMark on={colorScheme() === item.id} />
                   </CommandItem>
                 )}
               </For>
             </CommandGroup>
-            <CommandSeparator />
+            <CommandSeparator class={CMD_SEP_CLASS} />
             <CommandGroup>
-              <CommandGroupLabel>Filters</CommandGroupLabel>
+              <CommandGroupLabel class={CMD_GROUP_LABEL_CLASS}>Filters</CommandGroupLabel>
               <For each={FILTER_COMMANDS}>
                 {(item) => (
                   <CommandItem
+                    class={CMD_ITEM_CLASS}
                     value={`filter:${item.id}`}
                     label={item.label}
                     keywords={item.keywords}
                     data-current={filterActive(item.id) ? "true" : "false"}
                   >
-                    <CommandItemIcon>
+                    <CommandItemIcon class={CMD_ICON_CLASS}>
                       <item.icon />
                     </CommandItemIcon>
-                    <CommandItemText>{item.label}</CommandItemText>
+                    <CommandItemText class={CMD_TEXT_CLASS}>{item.label}</CommandItemText>
                     <CurrentMark on={filterActive(item.id)} />
                   </CommandItem>
                 )}
               </For>
             </CommandGroup>
             <Show when={props.store.tags().length > 0}>
-              <CommandSeparator />
+              <CommandSeparator class={CMD_SEP_CLASS} />
               <CommandGroup>
-                <CommandGroupLabel>Tags</CommandGroupLabel>
+                <CommandGroupLabel class={CMD_GROUP_LABEL_CLASS}>Tags</CommandGroupLabel>
                 <For each={props.store.tags()}>
                   {(tag) => (
                     <CommandItem
+                      class={CMD_ITEM_CLASS}
                       value={`tag:${tag.id}`}
                       label={tag.name}
                       keywords={[
@@ -450,11 +471,16 @@ export function CommandPalette(props: {
                       }
                       data-current={props.store.activeTagId() === tag.id ? "true" : "false"}
                     >
-                      <CommandItemIcon>
-                        <span class="shoal-cmd-dot" style={{ background: tag.color }} />
+                      <CommandItemIcon class={CMD_ICON_CLASS}>
+                        <span
+                          class="size-2 rounded-full shadow-[0_0_0_1px_color-mix(in_oklab,var(--ui-foreground)_16%,transparent)]"
+                          style={{ background: tag.color }}
+                        />
                       </CommandItemIcon>
-                      <CommandItemText>{tag.name}</CommandItemText>
-                      <span class="shoal-cmd-hint">{shortFolder(tag.targetFolder)}</span>
+                      <CommandItemText class={CMD_TEXT_CLASS}>{tag.name}</CommandItemText>
+                      <span class="shrink-0 max-w-[46%] truncate text-muted-foreground text-[0.6875rem]">
+                        {shortFolder(tag.targetFolder)}
+                      </span>
                       <CurrentMark on={props.store.activeTagId() === tag.id} />
                     </CommandItem>
                   )}
@@ -462,15 +488,16 @@ export function CommandPalette(props: {
               </CommandGroup>
             </Show>
             <Show when={props.store.torrents().length > 0}>
-              <CommandSeparator />
+              <CommandSeparator class={CMD_SEP_CLASS} />
               <CommandGroup>
-                <CommandGroupLabel>Torrents</CommandGroupLabel>
+                <CommandGroupLabel class={CMD_GROUP_LABEL_CLASS}>Torrents</CommandGroupLabel>
                 <For each={props.store.torrents()} keyed={(item) => item.id}>
                   {(torrent) => {
                     const name = () => torrentName(torrent())
                     const status = () => getDerivedStatus(torrent())
                     return (
                       <CommandItem
+                        class={CMD_ITEM_CLASS}
                         value={`torrent:${torrent().id}`}
                         label={name()}
                         keywords={[
@@ -480,11 +507,13 @@ export function CommandPalette(props: {
                         ]}
                         data-status={status()}
                       >
-                        <CommandItemIcon>{torrentGlyph(torrent())}</CommandItemIcon>
-                        <CommandItemText>{name()}</CommandItemText>
-                        <span class="shoal-cmd-meta">
+                        <CommandItemIcon class={CMD_ICON_CLASS}>
+                          {torrentGlyph(torrent())}
+                        </CommandItemIcon>
+                        <CommandItemText class={CMD_TEXT_CLASS}>{name()}</CommandItemText>
+                        <span class="shrink-0 max-w-[46%] truncate text-muted-foreground text-[0.6875rem] inline-flex items-center gap-[0.45rem]">
                           <span>{getStatusLabel(torrent())}</span>
-                          <span class="shoal-cmd-progress tabular">
+                          <span class="shoal-cmd-progress text-foreground tabular-nums">
                             {Math.round(getProgressPercent(torrent()))}%
                           </span>
                         </span>
@@ -496,7 +525,10 @@ export function CommandPalette(props: {
             </Show>
           </CommandList>
         </Command>
-        <div class="shoal-cmd-footer" aria-hidden="true">
+        <div
+          class="flex items-center gap-3.5 px-3.5 py-[0.45rem] border-t border-border bg-[color-mix(in_oklab,var(--ui-muted)_42%,var(--shoal-surface))] text-muted-foreground text-[0.6875rem] [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1 [&_kbd]:inline-flex [&_kbd]:items-center [&_kbd]:justify-center [&_kbd]:min-w-[1.125rem] [&_kbd]:h-[1.125rem] [&_kbd]:px-1 [&_kbd]:border [&_kbd]:border-border [&_kbd]:rounded-[calc(var(--ui-radius)*0.7)] [&_kbd]:bg-background [&_kbd]:text-muted-foreground [&_kbd]:font-mono [&_kbd]:text-[0.625rem] [&_kbd]:leading-none"
+          aria-hidden="true"
+        >
           <span>
             <kbd>↑</kbd>
             <kbd>↓</kbd>

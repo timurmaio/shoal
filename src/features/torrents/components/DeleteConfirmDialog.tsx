@@ -37,13 +37,13 @@ export function DeleteConfirmDialog(props: DeleteConfirmDialogProps) {
     >
       <AlertDialogBackdrop />
       <AlertDialogContent>
-        <div class="shoal-dialog-heading">
+        <div class="flex flex-col gap-1 min-w-0 [&_[data-slot=alert-dialog-title]]:text-base [&_[data-slot=alert-dialog-title]]:leading-[1.35] [&_[data-slot=alert-dialog-title]]:tracking-[-0.011em] [&_[data-slot=alert-dialog-description]]:m-0 [&_[data-slot=alert-dialog-description]]:leading-[1.45] [&_[data-slot=alert-dialog-description]]:[overflow-wrap:anywhere]">
           <AlertDialogTitle>
             Remove {targets().length === 1 ? "this torrent?" : `${targets().length} torrents?`}
           </AlertDialogTitle>
           <AlertDialogDescription>
             <Show when={targets().length === 1}>
-              <strong class="shoal-delete-name">
+              <strong class="block mb-1 text-foreground font-medium">
                 <BreakableName name={targets()[0]?.name || targets()[0]?.info_hash || ""} />
               </strong>
             </Show>
@@ -51,7 +51,7 @@ export function DeleteConfirmDialog(props: DeleteConfirmDialogProps) {
           </AlertDialogDescription>
         </div>
 
-        <div class="shoal-dialog-footer">
+        <div class="flex items-center justify-end gap-2 pt-1 max-[640px]:flex-wrap max-[640px]:[&>[data-slot=alert-dialog-close]]:flex-auto max-[640px]:[&_[data-slot=alert-dialog-close]]:h-11">
           <AlertDialogClose>Cancel</AlertDialogClose>
           <AlertDialogClose onClick={() => handleAction(false)}>
             Remove (Keep Files)

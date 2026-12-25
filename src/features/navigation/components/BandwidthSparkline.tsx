@@ -37,7 +37,7 @@ export function BandwidthSparkline(props: BandwidthSparklineProps) {
 
   return (
     <svg
-      class="shoal-sparkline"
+      class="w-full h-10 block"
       viewBox={`0 0 ${width} ${height}`}
       preserveAspectRatio="none"
       aria-label="Live bandwidth chart"

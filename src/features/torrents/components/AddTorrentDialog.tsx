@@ -20,7 +20,11 @@ import type { DiskUsageInfo } from "../../../shared/api/rqbit-client"
 import { DialogHeader } from "../../../shared/components/DialogHeader"
 import { IconClose, IconDownload, IconFile, IconSparkleMove } from "../../../shared/components/Icons"
 import type { TorrentFile } from "../../../shared/types/rqbit"
-import { computeOnlyFilesParam, formatBytes, getNonPaddingFileIndices } from "../../../shared/utils/format"
+import {
+  computeOnlyFilesParam,
+  formatBytes,
+  getNonPaddingFileIndices,
+} from "../../../shared/utils/format"
 import type { ShoalStore } from "../../../state/store"
 import { FolderPickerDialog } from "../../settings/components/FolderPickerDialog"
 import { FileTree } from "./FileTree"
@@ -28,6 +32,11 @@ import { FileTree } from "./FileTree"
 interface AddTorrentDialogProps {
   store: ShoalStore
 }
+
+const SOURCE_PANEL_CLASS =
+  "[&:not([hidden])]:min-h-[9.75rem] [&_[data-slot=file-input-dropzone]]:gap-2 [&_[data-slot=file-input-dropzone]]:px-4 [&_[data-slot=file-input-dropzone]]:py-[1.375rem]"
+const INLINE_SWITCH_CLASS =
+  "flex items-center justify-between gap-3 px-3 py-2.5 border border-border rounded-ui bg-surface [&>[data-slot=switch]]:shrink-0"
 
 export function AddTorrentDialog(props: AddTorrentDialogProps) {
   const [activeTab, setActiveTab] = createSignal("file")
@@ -228,13 +237,13 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
         onOpenChange={(open) => props.store.setAddDialogOpen(open)}
       >
         <DialogBackdrop />
-        <DialogContent class="shoal-dialog-wide" initialFocus="content">
+        <DialogContent class="w-[min(36rem,calc(100%-2rem))]" initialFocus="content">
           <DialogHeader
             title="Add Torrent"
             description="Add .torrent files, magnet links, or URLs."
           />
 
-          <form class="shoal-form-stack" onSubmit={handleSubmit}>
+          <form class="flex flex-col gap-3.5" onSubmit={handleSubmit}>
             <Tabs
               value={activeTab()}
               onValueChange={(val) => {
@@ -246,9 +255,9 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
                 <TabsTab value="magnet">Magnet / URL</TabsTab>
               </TabsList>
 
-              <TabsPanel value="file" class="shoal-source-panel">
+              <TabsPanel value="file" class={SOURCE_PANEL_CLASS}>
                 <FileInput
-                  class="shoal-full-file-input"
+                  class="max-w-none"
                   multiple
                   accept=".torrent,application/x-bittorrent"
                   value={files()}
@@ -268,10 +277,10 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
                       {({ file }) => (
                         <>
                           <IconFile width={15} height={15} />
-                          <span class="shoal-truncate" title={file.name}>
+                          <span class="min-w-0 truncate" title={file.name}>
                             {file.name}
                           </span>
-                          <span data-slot="hint" class="tabular">
+                          <span data-slot="hint" class="tabular-nums">
                             {formatFileSize(file.size)}
                           </span>
                           <FileInputItemRemove aria-label={`Remove ${file.name}`}>
@@ -284,7 +293,7 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
                 </FileInput>
               </TabsPanel>
 
-              <TabsPanel value="magnet" class="shoal-source-panel">
+              <TabsPanel value="magnet" class={SOURCE_PANEL_CLASS}>
                 <Field>
                   <FieldLabel>Magnet links or .torrent URLs, one per line</FieldLabel>
                   <Textarea
@@ -322,7 +331,7 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
               </Select>
               <Show when={chosenTag()?.autoMoveOnComplete && !downloadDirectToTagFolder()}>
                 <FieldDescription>
-                  <span class="shoal-move-hint">
+                  <span class="inline-flex items-start gap-[0.3rem] text-move [overflow-wrap:anywhere] [&_svg]:shrink-0 [&_svg]:mt-[0.1875rem]">
                     <IconSparkleMove width={12} height={12} />
                     <span>
                       Moves to <code>{chosenTag()!.targetFolder}</code> when finished.
@@ -334,12 +343,14 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
 
             <Show when={chosenTag()}>
               {(tag) => (
-                <div class="shoal-inline-switch">
-                  <div class="shoal-inline-switch-text">
-                    <span class="shoal-inline-switch-title">
+                <div class={INLINE_SWITCH_CLASS}>
+                  <div class="flex flex-col gap-0.5 min-w-0 [overflow-wrap:anywhere]">
+                    <span class="font-medium text-[0.8125rem]">
                       Download straight into the {tag().name} folder
                     </span>
-                    <span class="shoal-inline-switch-desc">Skips the move when it finishes.</span>
+                    <span class="text-xs text-muted-foreground">
+                      Skips the move when it finishes.
+                    </span>
                   </div>
                   <Switch
                     aria-label="Download straight into tag folder"
@@ -354,7 +365,7 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
 
             <Field>
               <FieldLabel>Download Folder</FieldLabel>
-              <div class="shoal-folder-row">
+              <div class="flex items-center gap-2 [&_[data-slot=input]]:flex-1 [&_[data-slot=input]]:min-w-0 max-[640px]:[&_[data-slot=input]]:h-11 max-[640px]:[&_[data-slot=button]]:h-11">
                 <Input
                   spellcheck={false}
                   autocomplete="off"
@@ -372,7 +383,7 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
                   Browse…
                 </Button>
               </div>
-              <FieldDescription class="tabular">
+              <FieldDescription class="tabular-nums">
                 <Show when={folderDisk()} fallback={"\u00a0"}>
                   {(disk) =>
                     `${formatBytes(disk().availableBytes)} free of ${formatBytes(disk().totalBytes)}`
@@ -381,7 +392,10 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
               </FieldDescription>
               <Show when={folderTooSmall() ? folderDisk() : null}>
                 {(disk) => (
-                  <div class="shoal-space-warning" role="alert">
+                  <div
+                    class="px-3 py-2 rounded-ui border border-[color-mix(in_oklab,var(--ui-destructive)_45%,var(--ui-border))] bg-[color-mix(in_oklab,var(--ui-destructive)_10%,var(--ui-background))] text-destructive text-xs leading-[1.4]"
+                    role="alert"
+                  >
                     Not enough free space. Selected files are {formatBytes(selectedBytes())} and
                     this folder has {formatBytes(disk().availableBytes)} free.
                   </div>
@@ -389,9 +403,9 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
               </Show>
             </Field>
 
-            <div class="shoal-field-pair">
-              <div class="shoal-inline-switch">
-                <span class="shoal-inline-switch-title">Start paused</span>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div class={INLINE_SWITCH_CLASS}>
+                <span class="font-medium text-[0.8125rem]">Start paused</span>
                 <Switch
                   aria-label="Start paused"
                   checked={startPaused()}
@@ -400,8 +414,8 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
                   <SwitchThumb />
                 </Switch>
               </div>
-              <div class="shoal-inline-switch">
-                <span class="shoal-inline-switch-title">Overwrite files</span>
+              <div class={INLINE_SWITCH_CLASS}>
+                <span class="font-medium text-[0.8125rem]">Overwrite files</span>
                 <Switch
                   aria-label="Overwrite existing files"
                   checked={overwrite()}
@@ -414,20 +428,20 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
 
             <Show when={previewFiles()}>
               {(list) => (
-                <div class="shoal-form-stack" style={{ gap: "0.375rem" }}>
-                  <div class="shoal-form-row">
+                <div class="flex flex-col gap-1.5">
+                  <div class="flex items-center justify-between gap-3">
                     <span
-                      class="shoal-truncate shoal-section-title"
+                      class="min-w-0 truncate text-[0.8125rem] font-semibold"
                       title={previewName() ?? undefined}
                     >
                       {previewName() || "Files"}
                     </span>
-                    <span class="shoal-section-desc tabular">
+                    <span class="text-xs leading-[1.45] text-muted-foreground tabular-nums">
                       {selectedFileIndices().length} of {getNonPaddingFileIndices(list()).length}{" "}
                       files
                     </span>
                   </div>
-                  <div style={{ "max-height": "13rem", overflow: "auto" }}>
+                  <div class="max-h-52 overflow-auto">
                     <FileTree
                       files={list()}
                       selectedIndices={selectedFileIndices()}
@@ -438,12 +452,12 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
               )}
             </Show>
 
-            <div class="shoal-dialog-footer" data-split>
+            <div class="flex items-center justify-between gap-2 pt-1 max-[640px]:flex-wrap max-[640px]:[&_[data-slot=button]]:h-11 max-[640px]:[&_[data-slot=dialog-close]]:h-11">
               <Button type="button" disabled={inspecting()} onClick={() => void handleInspect()}>
                 {inspecting() ? "Loading…" : "Preview Files"}
               </Button>
 
-              <div class="shoal-dialog-footer-end">
+              <div class="flex gap-2 max-[640px]:flex-auto max-[640px]:[&>*]:flex-auto">
                 <DialogClose>Cancel</DialogClose>
                 <Button type="submit" data-variant="solid" disabled={submitting()}>
                   {submitting() ? "Adding…" : "Add Torrent"}

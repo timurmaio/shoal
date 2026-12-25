@@ -68,15 +68,16 @@ function ThemeIcon(props: { scheme: ColorSchemePreference }) {
 
 export function Topbar(props: TopbarProps) {
   return (
-    <header class="shoal-topbar">
-      <div class="shoal-topbar-left">
+    <header class="flex items-center justify-between gap-3 h-[var(--shoal-header-height)] px-5 border-b border-border bg-surface shrink-0 max-[860px]:h-auto max-[860px]:gap-2 max-[860px]:pt-[max(0.5rem,env(safe-area-inset-top))] max-[860px]:pe-[max(0.75rem,env(safe-area-inset-right))] max-[860px]:pb-2 max-[860px]:ps-[max(0.75rem,env(safe-area-inset-left))] max-[860px]:[&_[data-slot=input]]:h-11 max-[860px]:[&_[data-slot=button]]:h-11 max-[860px]:[&_[data-slot=tooltip-trigger]]:h-11 max-[860px]:[&_[data-slot=tooltip-trigger]]:w-11 max-[860px]:[&_[data-slot=tooltip-trigger]]:p-0 max-[860px]:[&_[data-slot=tooltip-trigger]]:shrink-0 max-[860px]:[&_[data-slot=menu-trigger]]:h-11 max-[860px]:[&_[data-slot=menu-trigger]]:w-11 max-[860px]:[&_[data-slot=menu-trigger]]:p-0 max-[860px]:[&_[data-slot=menu-trigger]]:shrink-0 max-[860px]:[&_[data-slot=select-trigger]]:h-11 max-[860px]:[&_[data-slot=segmented-control]]:h-11 max-[860px]:[&_[data-slot=segmented-control-item]]:h-full max-[640px]:flex-wrap">
+      <div class="flex items-center gap-2 flex-1 min-w-0 max-[640px]:contents">
         <MobileNavDrawer store={props.store} />
-        <div class="shoal-search-wrap">
-          <span class="shoal-search-icon">
+        <div class="relative flex-1 max-w-96 min-w-32 max-[860px]:max-w-none max-[860px]:min-w-0 max-[640px]:order-1 max-[640px]:flex-[1_1_calc(100%-6.5rem)]">
+          <span class="absolute start-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none inline-flex">
             <IconSearch width={14} height={14} />
           </span>
           <Input
             ref={(el: HTMLInputElement) => props.onSearchRef?.(el)}
+            class="w-full ps-8 pe-9 max-[860px]:pe-2.5"
             type="search"
             aria-label="Filter torrents"
             placeholder="Search torrents…"
@@ -85,7 +86,9 @@ export function Topbar(props: TopbarProps) {
             value={props.store.searchQuery()}
             onInput={(e) => props.store.setSearchQuery(e.currentTarget.value)}
           />
-          <kbd class="shoal-search-kbd">/</kbd>
+          <kbd class="absolute end-2 top-1/2 -translate-y-1/2 pointer-events-none text-[0.6875rem] text-muted-foreground max-[860px]:hidden">
+            /
+          </kbd>
         </div>
 
         <Select
@@ -98,7 +101,10 @@ export function Topbar(props: TopbarProps) {
             }
           }}
         >
-          <SelectTrigger class="shoal-sort-select" aria-label="Sort by">
+          <SelectTrigger
+            class="min-w-[10.5rem] max-[640px]:order-3 max-[640px]:flex-[1_1_0] max-[640px]:min-w-0 max-[640px]:[&_[data-slot=select-value]]:min-w-0 max-[640px]:[&_[data-slot=select-value]]:truncate"
+            aria-label="Sort by"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -110,7 +116,7 @@ export function Topbar(props: TopbarProps) {
 
         <Tooltip>
           <TooltipTrigger
-            class="shoal-sort-dir"
+            class="max-[640px]:order-4"
             aria-label={props.store.sortDir() === "asc" ? "Sort ascending" : "Sort descending"}
             onClick={() => props.store.setSortDir((d) => (d === "asc" ? "desc" : "asc"))}
           >
@@ -122,9 +128,9 @@ export function Topbar(props: TopbarProps) {
         </Tooltip>
       </div>
 
-      <div class="shoal-topbar-right">
+      <div class="flex items-center gap-2 shrink-0 max-[640px]:contents">
         <SegmentedControl
-          class="shoal-view-toggle"
+          class="max-[640px]:order-5 max-[640px]:[&_[data-slot=segmented-control-item]]:px-2"
           aria-label="List layout"
           value={props.store.settings().viewMode}
           onValueChange={(val) => {
@@ -144,7 +150,7 @@ export function Topbar(props: TopbarProps) {
 
         <Menu>
           <MenuTrigger
-            class="shoal-theme-trigger"
+            class="w-8 p-0 max-[640px]:order-6"
             aria-label={`Theme: ${props.store.settings().colorScheme}`}
           >
             <Show when={props.store.settings().colorScheme} keyed>
@@ -173,7 +179,7 @@ export function Topbar(props: TopbarProps) {
 
         <Tooltip>
           <TooltipTrigger
-            class="shoal-command-trigger"
+            class="font-mono text-[0.6875rem] tracking-[0.02em] text-muted-foreground min-w-9 max-[860px]:hidden"
             aria-label="Open command palette"
             onClick={() => props.store.setCommandPaletteOpen(true)}
           >
@@ -184,7 +190,7 @@ export function Topbar(props: TopbarProps) {
 
         <Tooltip>
           <TooltipTrigger
-            class="shoal-settings-trigger"
+            class="max-[640px]:order-7"
             aria-label="Settings"
             onClick={() => props.store.setSettingsOpen(true)}
           >
@@ -194,7 +200,7 @@ export function Topbar(props: TopbarProps) {
         </Tooltip>
 
         <Button
-          class="shoal-add-btn"
+          class="max-[640px]:order-2 max-[640px]:w-11 max-[640px]:p-0"
           data-variant="solid"
           aria-label="Add Torrent"
           onClick={() => {
@@ -205,7 +211,7 @@ export function Topbar(props: TopbarProps) {
           }}
         >
           <IconPlus width={15} height={15} />
-          <span>Add Torrent</span>
+          <span class="max-[640px]:hidden">Add Torrent</span>
         </Button>
       </div>
     </header>
