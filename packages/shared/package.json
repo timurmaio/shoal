@@ -1,0 +1,15 @@
+{
+  "name": "@shoal/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types/rqbit": "./src/types/rqbit.ts",
+    "./types/shoal": "./src/types/shoal.ts",
+    "./utils/seed-limits": "./src/utils/seed-limits.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}

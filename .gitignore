@@ -1,5 +1,6 @@
 node_modules/
 dist/
+apps/*/dist/
 .shoal-state.json
 .shoal-watch.json
 .shoal-*.tmp

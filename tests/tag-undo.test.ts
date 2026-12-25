@@ -3,8 +3,8 @@ import {
   applyTagRestore,
   captureDeletedTag,
   type DeletedTagSnapshot,
-} from "../src/features/tags/utils/tag-undo"
-import type { TagDefinition } from "../src/shared/types/shoal"
+} from "../apps/web/src/features/tags/utils/tag-undo"
+import type { TagDefinition } from "../packages/shared/src/index.ts"
 
 const TAG_MOVIES: TagDefinition = {
   id: "tag-movies",

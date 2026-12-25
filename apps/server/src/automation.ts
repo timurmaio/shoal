@@ -2,10 +2,13 @@ import path from "node:path"
 import {
   evaluateSeedLimit,
   resolveEffectiveSeedLimit,
+  type ListTorrentsResponse,
+  type MoveEvent,
+  type SeedLimitAction,
   type SeedLimitSettings,
-} from "../src/features/torrents/utils/seed-limits.ts"
-import type { ListTorrentsResponse, TorrentListItem } from "../src/shared/types/rqbit.ts"
-import type { MoveEvent, SeedLimitAction, TagDefinition } from "../src/shared/types/shoal.ts"
+  type TagDefinition,
+  type TorrentListItem,
+} from "@shoal/shared"
 import { checkMountAvailability, type MountCheckResult } from "./drives.ts"
 
 export type AutomationActionKind =

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { parseCliArgs } from "../server/cli.ts"
+import { parseCliArgs } from "../apps/server/src/cli.ts"
 import {
   getDefaultServerConfig,
   listNetworkInterfaces,
@@ -11,14 +11,14 @@ import {
   rqbitUrlFromConfig,
   saveServerConfig,
   validateServerConfigPatch,
-} from "../server/config.ts"
-import { DriveNotMountedError } from "../server/drives.ts"
-import { generateLaunchAgentPlist, LAUNCH_AGENT_LABEL } from "../server/service.ts"
+} from "../apps/server/src/config.ts"
+import { DriveNotMountedError } from "../apps/server/src/drives.ts"
+import { generateLaunchAgentPlist, LAUNCH_AGENT_LABEL } from "../apps/server/src/service.ts"
 import {
   buildRqbitArgs,
   discoverRqbitBinary,
   RqbitSupervisor,
-} from "../server/supervisor.ts"
+} from "../apps/server/src/supervisor.ts"
 
 describe("buildRqbitArgs", () => {
   test("places global flags strictly before `server start` and session/download args after", () => {

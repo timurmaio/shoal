@@ -2,13 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test"
 import {
   fetchAutomationStatus,
   fetchEngineStatus,
-} from "../src/features/settings/api/engine-client"
+} from "../apps/web/src/features/settings/api/engine-client"
 import {
   createLiveRqbitClient,
   fetchCompanionState,
   fetchWatchStatus,
   moveTorrentViaCompanion,
-} from "../src/shared/api/rqbit-client"
+} from "../apps/web/src/shared/api/rqbit-client"
 
 const originalFetch = globalThis.fetch
 const originalWindow = (globalThis as { window?: unknown }).window

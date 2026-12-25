@@ -280,7 +280,7 @@ export async function runCli(argv: string[] = process.argv.slice(2), hooks?: Cli
       const pinnedDataDir = effectiveDataDir !== defaultDataDir ? effectiveDataDir : undefined
       const result = await installLaunchAgent({
         programArgs: await buildServiceProgramArgs(pinnedDataDir),
-        workingDirectory: path.resolve(import.meta.dirname, ".."),
+        workingDirectory: path.resolve(import.meta.dirname, "../../.."),
         logDir: path.join(config.dataDir, "logs"),
       })
       console.log(`Installed launchd service ${result.label}`)
