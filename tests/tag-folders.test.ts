@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test"
-import { formatBytes, progressTone } from "../src/utils/format"
 import {
   adoptStarterTags,
   isInsideFolder,
@@ -8,7 +7,8 @@ import {
   rebaseTags,
   STARTER_TAGS,
   tagsLeftBehind,
-} from "../src/utils/tag-folders"
+} from "../src/features/tags/utils/tag-folders"
+import { formatBytes, progressTone } from "../src/shared/utils/format"
 
 const folders = (tags: Array<{ targetFolder: string }>) => tags.map((tag) => tag.targetFolder)
 

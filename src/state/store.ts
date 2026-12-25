@@ -1,7 +1,8 @@
 import { createEffect, createMemo, createSignal, flush } from "solid-js"
 import { createToaster } from "@ui-sdk/solid/toast"
-import { DemoRqbitEngine } from "../api/demo-engine"
-import { fetchEngineStatus, updateEngineConfig } from "../api/engine-client"
+import { fetchEngineStatus, updateEngineConfig } from "../features/settings/api/engine-client"
+import { adoptStarterTags, isAbsoluteFolder, rebaseTags, STARTER_TAGS } from "../features/tags/utils/tag-folders"
+import { evaluateSeedLimit, resolveEffectiveSeedLimit } from "../features/torrents/utils/seed-limits"
 import {
   buildBasicAuthHeader,
   checkCompanionHealth,
@@ -18,7 +19,7 @@ import {
   type DiskUsageInfo,
   type WatchFolderConfig,
   type WatchStatusResponse,
-} from "../api/rqbit-client"
+} from "../shared/api/rqbit-client"
 import type {
   AddTorrentOptions,
   DhtStats,
@@ -28,11 +29,10 @@ import type {
   SessionStats,
   TorrentDetails,
   TorrentListItem,
-} from "../types/rqbit"
+} from "../shared/types/rqbit"
 import type {
   AppSettings,
   ColorSchemePreference,
-  ConnectionMode,
   MoveEvent,
   SeedLimitAction,
   ShoalPersistedState,
@@ -42,10 +42,8 @@ import type {
   StatusFilter,
   TagDefinition,
   ViewMode,
-} from "../types/shoal"
-import { evaluateSeedLimit, resolveEffectiveSeedLimit } from "../utils/seed-limits"
-import { getDerivedStatus, getProgressPercent, normalizeFolderPath } from "../utils/format"
-import { adoptStarterTags, isAbsoluteFolder, rebaseTags, STARTER_TAGS } from "../utils/tag-folders"
+} from "../shared/types/shoal"
+import { getDerivedStatus, getProgressPercent, normalizeFolderPath } from "../shared/utils/format"
 
 const SETTINGS_STORAGE_KEY = "shoal:settings:v1"
 const STATE_STORAGE_KEY = "shoal:state:v1"
@@ -64,21 +62,11 @@ export const TAG_COLOR_SWATCHES = [
   "#475569",
 ] as const
 
-const DEFAULT_DEMO_ASSIGNMENTS: Record<string, string[]> = {
-  a94a8fe5ccb19ba61c4c0873d391e987982fbbd3: ["tag-movies"],
-  d14a028c2a3a2bc9476102bb288234c415a2b01f: ["tag-isos"],
-  e3b0c44298fc1c149afbf4c8996fb92427ae41e4: ["tag-music"],
-  "2c26b46b68ffc68ff99b453c1d30413413422d70": ["tag-tv"],
-  "4b227777d4dd1fc61c6f884f48641d02b4d121d3": ["tag-movies"],
-  f5ca38f748a1d6eaf726b8a42fb575c3c71f1864: ["tag-isos"],
-}
-
 const DEFAULT_SETTINGS: AppSettings = {
   rqbitUrl: "http://127.0.0.1:3030",
   authUsername: "",
   authPassword: "",
   useProxy: true,
-  mode: "live",
   pollIntervalMs: 1500,
   defaultDownloadFolder: "/downloads/incoming",
   colorScheme: "system",
@@ -92,7 +80,9 @@ function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
     if (!raw) return { ...DEFAULT_SETTINGS }
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<AppSettings>) }
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const { mode: _ignoredMode, ...rest } = parsed
+    return { ...DEFAULT_SETTINGS, ...(rest as Partial<AppSettings>) }
   } catch {
     return { ...DEFAULT_SETTINGS }
   }
@@ -101,7 +91,7 @@ function loadSettings(): AppSettings {
 function emptyPersistedState(): ShoalPersistedState {
   return {
     tags: STARTER_TAGS,
-    torrentTags: { ...DEFAULT_DEMO_ASSIGNMENTS },
+    torrentTags: {},
     moveHistory: [],
     movedHashes: {},
     completedAt: {},
@@ -116,7 +106,7 @@ function loadLocalState(): ShoalPersistedState {
     const parsed = JSON.parse(raw) as Partial<ShoalPersistedState>
     return {
       tags: Array.isArray(parsed.tags) && parsed.tags.length > 0 ? parsed.tags : STARTER_TAGS,
-      torrentTags: parsed.torrentTags ?? { ...DEFAULT_DEMO_ASSIGNMENTS },
+      torrentTags: parsed.torrentTags ?? {},
       moveHistory: Array.isArray(parsed.moveHistory) ? parsed.moveHistory : [],
       movedHashes: parsed.movedHashes ?? {},
       completedAt: recordOfNumbers(parsed.completedAt),
@@ -147,7 +137,6 @@ function recordOfFlags(value: unknown): Record<string, boolean> {
 
 export function createShoalStore() {
   const toaster = createToaster()
-  const demoEngine = new DemoRqbitEngine()
 
   const [settings, setSettingsSignal] = createSignal<AppSettings>(loadSettings())
   const initialPersisted = loadLocalState()
@@ -181,7 +170,7 @@ export function createShoalStore() {
   const [companionAvailable, setCompanionAvailable] = createSignal(false)
   const [managedEngine, setManagedEngine] = createSignal(false)
   const [connectionStatus, setConnectionStatus] = createSignal<
-    "connecting" | "connected" | "demo" | "error"
+    "connecting" | "connected" | "error"
   >("connecting")
   const [connectionError, setConnectionError] = createSignal<string | null>(null)
   const [speedHistory, setSpeedHistory] = createSignal<SpeedSample[]>(
@@ -221,9 +210,7 @@ export function createShoalStore() {
   const failedAutoMoves = new Set<string>()
   const failedSeedLimits = new Set<string>()
   let booted = false
-  // Mode whose tags and settings are loaded. While it lags behind settings().mode,
-  // memory still holds the other mode's tags, which must not touch real torrents.
-  let syncedMode: ConnectionMode | null = null
+  let serverSynced = false
 
   const liveClient = createLiveRqbitClient(() => ({
     rqbitUrl: settings().rqbitUrl,
@@ -281,7 +268,7 @@ export function createShoalStore() {
     const previous = settings().defaultDownloadFolder
     let restarted = false
 
-    if (settings().mode === "live" && managedEngine()) {
+    if (managedEngine()) {
       const engine = await fetchEngineStatus()
       const engineFolder = engine?.config.downloadDir
       if (engineFolder && normalizeFolderPath(engineFolder) !== next) {
@@ -344,8 +331,7 @@ export function createShoalStore() {
     } catch {
       // Ignore storage quota errors
     }
-    // The server applies this state to real torrents, so Demo Mode edits stay local.
-    if (companionAvailable() && s.mode === "live" && syncedMode === "live") {
+    if (companionAvailable() && serverSynced) {
       void saveCompanionState(payload)
     }
   }
@@ -546,26 +532,6 @@ export function createShoalStore() {
 
     setMovingIds((prev) => (prev.includes(torrent.id) ? prev : [...prev, torrent.id]))
     try {
-      if (settings().mode === "demo") {
-        await new Promise((resolve) => setTimeout(resolve, 650))
-        const result = demoEngine.move(torrent.id, cleanTarget, resumeAfterMove)
-        setMovedHashes({ ...movedHashes(), [torrent.info_hash]: cleanTarget })
-        recordMoveEvent({
-          infoHash: torrent.info_hash,
-          torrentName: torrent.name || torrent.info_hash.slice(0, 12),
-          fromFolder: result.fromFolder,
-          toFolder: result.toFolder,
-          reason,
-          tagName: opts?.tagName,
-          status: "moved",
-        })
-        toaster(reason === "auto-tag" ? `Auto-moved (${opts?.tagName})` : "Torrent moved", {
-          description: `${torrent.name || "Torrent"} → ${cleanTarget}`,
-        })
-        await refreshNow()
-        return true
-      }
-
       if (!companionAvailable()) {
         throw new Error("Moving files needs the Shoal server. Start it with: bun run server")
       }
@@ -620,7 +586,7 @@ export function createShoalStore() {
   }
 
   async function evaluateAutoMoveForTorrent(t: TorrentListItem) {
-    if (!t.stats?.finished || settings().mode !== syncedMode) return
+    if (!t.stats?.finished || !serverSynced) return
     const autoTag = getAutoMoveTag(t)
     if (!autoTag) return
     const targetFolder = normalizeFolderPath(autoTag.targetFolder)
@@ -630,7 +596,7 @@ export function createShoalStore() {
     if (movedHashes()[t.info_hash] === targetFolder || inFlightAutoMoves.has(key)) return
     if (failedAutoMoves.has(key)) return
 
-    if (settings().mode === "live" && !companionAvailable()) return
+    if (!companionAvailable()) return
 
     inFlightAutoMoves.add(key)
     try {
@@ -647,12 +613,6 @@ export function createShoalStore() {
 
   async function refreshInspector(id: number) {
     try {
-      if (settings().mode === "demo") {
-        setInspectedDetails(demoEngine.getTorrentDetails(id))
-        setInspectedHaves(demoEngine.getTorrentHaves(id))
-        setInspectedPeers(demoEngine.getPeerStats(id))
-        return
-      }
       const [details, haves, peers] = await Promise.all([
         liveClient.getTorrentDetails(id),
         liveClient.getTorrentHaves(id).catch(() => null),
@@ -667,37 +627,6 @@ export function createShoalStore() {
   }
 
   async function refreshNow() {
-    const mode = settings().mode
-    if (mode === "demo") {
-      demoEngine.tick(settings().pollIntervalMs / 1000)
-      const list = demoEngine.listTorrents()
-      const stats = demoEngine.getSessionStats()
-      setTorrents(list.torrents)
-      setSessionStats(stats)
-      setLimits(demoEngine.getLimits())
-      setRqbitVersion("demo-8.1")
-      setConnectionStatus("demo")
-      setConnectionError(null)
-      setSpeedHistory((prev) => [
-        ...prev.slice(-31),
-        {
-          downMbps: stats.download_speed.mbps,
-          upMbps: stats.upload_speed.mbps,
-        },
-      ])
-      const currentInspected = inspectedId()
-      if (currentInspected !== null) {
-        void refreshInspector(currentInspected)
-      }
-      for (const t of list.torrents) {
-        if (t.stats?.finished) {
-          void evaluateAutoMoveForTorrent(t)
-        }
-      }
-      observeSeedLimits(list.torrents)
-      return
-    }
-
     try {
       const [list, stats] = await Promise.all([
         liveClient.listTorrents(true),
@@ -741,17 +670,8 @@ export function createShoalStore() {
       observeSeedLimits(list.torrents)
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      // On initial boot, gracefully switch into interactive Demo Mode if rqbit isn't running yet
-      // With the built-in engine it is only starting or restarting, so say so instead.
-      if (!booted && !managedEngine()) {
-        booted = true
-        updateSettings({ mode: "demo" })
-        setConnectionError(`rqbit unreachable at ${settings().rqbitUrl} — switched to Demo Mode`)
-        await refreshNow()
-        return
-      }
       setConnectionStatus("error")
-      setConnectionError(msg)
+      setConnectionError(msg || `rqbit unreachable at ${settings().rqbitUrl}`)
     }
   }
 
@@ -780,7 +700,6 @@ export function createShoalStore() {
             patch.defaultDownloadFolder = health.defaultDownloadDir
           }
           if (!current.useProxy) patch.useProxy = true
-          if (current.mode !== "live") patch.mode = "live"
           if (Object.keys(patch).length > 0) {
             updateSettings(patch)
           }
@@ -789,7 +708,7 @@ export function createShoalStore() {
         if (remote && !isCancelled()) {
           mergeRemoteState(remote, true)
         }
-        if (!isCancelled()) syncedMode = settings().mode
+        if (!isCancelled()) serverSynced = true
         if (health.managedRqbit && health.defaultDownloadDir && !isCancelled()) {
           flush()
           const adopted = adoptStarterTags(tags(), health.defaultDownloadDir)
@@ -805,19 +724,17 @@ export function createShoalStore() {
   createEffect(
     () => ({
       intervalMs: settings().pollIntervalMs,
-      mode: settings().mode,
       url: settings().rqbitUrl,
     }),
-    ({ intervalMs, mode }) => {
+    ({ intervalMs }) => {
       let cancelled = false
 
       const init = async () => {
-        // Leaving Demo Mode reloads the server's tags and folder over the demo ones.
-        if (!booted || (mode === "live" && syncedMode !== "live")) {
+        if (!booted) {
           await syncWithServer(() => cancelled)
         }
         if (!cancelled) {
-          syncedMode = mode
+          serverSynced = true
           await refreshNow()
           void refreshWatchStatus()
           booted = true
@@ -829,7 +746,7 @@ export function createShoalStore() {
         if (!cancelled) void refreshNow()
       }, intervalMs)
       const stateSyncTimer = window.setInterval(() => {
-        if (cancelled || !companionAvailable() || settings().mode !== "live") return
+        if (cancelled || !companionAvailable()) return
         void fetchCompanionState().then((remote) => {
           if (remote && !cancelled) mergeRemoteState(remote, false)
         })
@@ -857,11 +774,8 @@ export function createShoalStore() {
   )
 
   createEffect(
-    () => ({
-      folder: settings().defaultDownloadFolder,
-      mode: settings().mode,
-    }),
-    ({ folder }) => {
+    () => settings().defaultDownloadFolder,
+    (folder) => {
       let cancelled = false
       const pull = () => {
         const target = folder.trim()
@@ -888,7 +802,7 @@ export function createShoalStore() {
   )
 
   function observeSeedLimits(list: TorrentListItem[]) {
-    if (settings().mode !== syncedMode) return
+    if (!serverSynced) return
     const now = Date.now()
     const known = completedAt()
     let completionChanged = false
@@ -935,12 +849,10 @@ export function createShoalStore() {
     try {
       switch (action) {
         case "pause":
-          if (settings().mode === "demo") demoEngine.pause(torrent.id)
-          else await liveClient.pause(torrent.id)
+          await liveClient.pause(torrent.id)
           break
         case "forget":
-          if (settings().mode === "demo") demoEngine.remove(torrent.id)
-          else await liveClient.forget(torrent.id)
+          await liveClient.forget(torrent.id)
           setSelectedIds((prev) => prev.filter((item) => item !== torrent.id))
           if (inspectedId() === torrent.id) setInspectedId(null)
           break
@@ -986,26 +898,19 @@ export function createShoalStore() {
 
   async function getDiskUsage(path: string): Promise<DiskUsageInfo> {
     const target = path.trim() || settings().defaultDownloadFolder
-    if (settings().mode === "demo") return demoEngine.getDiskUsage(target)
     return fetchDiskUsage(target)
   }
 
   async function listFolders(path?: string) {
-    if (settings().mode === "demo") return demoEngine.listFolders(path)
     return listServerFolders(path)
   }
 
   async function createFolder(parent: string, name: string) {
-    if (settings().mode === "demo") return demoEngine.createFolder(parent, name)
     return createServerFolder(parent, name)
   }
 
   async function refreshWatchStatus() {
     try {
-      if (settings().mode === "demo") {
-        setWatchStatus(demoEngine.getWatchStatus())
-        return
-      }
       setWatchStatus(await fetchWatchStatus())
     } catch {
       // Watch status stays at the last successful snapshot.
@@ -1016,28 +921,17 @@ export function createShoalStore() {
     config: Omit<WatchFolderConfig, "rqbitUrl" | "authHeader"> &
       Partial<Pick<WatchFolderConfig, "rqbitUrl" | "authHeader">>
   ) {
-    const payload: WatchFolderConfig =
-      settings().mode === "live"
-        ? {
-            ...config,
-            rqbitUrl: settings().rqbitUrl,
-            authHeader: buildBasicAuthHeader(settings().authUsername, settings().authPassword),
-          }
-        : { ...config }
-    const next =
-      settings().mode === "demo"
-        ? demoEngine.saveWatchConfig(payload)
-        : await saveWatchConfig(payload)
+    const payload: WatchFolderConfig = {
+      ...config,
+      rqbitUrl: settings().rqbitUrl,
+      authHeader: buildBasicAuthHeader(settings().authUsername, settings().authPassword),
+    }
+    const next = await saveWatchConfig(payload)
     setWatchStatus(next)
     return next
   }
 
   async function scanWatchFolder() {
-    if (settings().mode === "demo") {
-      const result = demoEngine.triggerWatchScan()
-      setWatchStatus(demoEngine.getWatchStatus())
-      return result
-    }
     const result = await triggerWatchScan()
     const current = watchStatus()
     setWatchStatus({
@@ -1059,11 +953,7 @@ export function createShoalStore() {
     const target = torrents().find((item) => item.id === id)
     if (target) noteManualStart(target)
     try {
-      if (settings().mode === "demo") {
-        demoEngine.start(id)
-      } else {
-        await liveClient.start(id)
-      }
+      await liveClient.start(id)
       await refreshNow()
     } catch (err) {
       toaster("Could not start torrent", {
@@ -1075,11 +965,7 @@ export function createShoalStore() {
 
   async function pauseTorrent(id: number) {
     try {
-      if (settings().mode === "demo") {
-        demoEngine.pause(id)
-      } else {
-        await liveClient.pause(id)
-      }
+      await liveClient.pause(id)
       await refreshNow()
     } catch (err) {
       toaster("Could not pause torrent", {
@@ -1092,9 +978,7 @@ export function createShoalStore() {
   async function removeTorrents(ids: number[], deleteFiles: boolean) {
     for (const id of ids) {
       try {
-        if (settings().mode === "demo") {
-          demoEngine.remove(id)
-        } else if (deleteFiles) {
+        if (deleteFiles) {
           await liveClient.delete(id)
         } else {
           await liveClient.forget(id)
@@ -1122,9 +1006,6 @@ export function createShoalStore() {
   }
 
   async function inspectBeforeAdd(data: string | File) {
-    if (settings().mode === "demo") {
-      return demoEngine.uploadTorrent(data, { list_only: true })
-    }
     return liveClient.uploadTorrent(data, { list_only: true })
   }
 
@@ -1133,10 +1014,7 @@ export function createShoalStore() {
     opts: AddTorrentOptions & { tagIds?: string[]; autoMatchTags?: boolean }
   ) {
     const { tagIds = [], autoMatchTags = true, ...apiOpts } = opts
-    const res =
-      settings().mode === "demo"
-        ? demoEngine.uploadTorrent(data, apiOpts)
-        : await liveClient.uploadTorrent(data, apiOpts)
+    const res = await liveClient.uploadTorrent(data, apiOpts)
 
     const hash = res.details.info_hash
     const name = res.details.name || (typeof data === "string" ? data : data.name)
@@ -1164,11 +1042,7 @@ export function createShoalStore() {
 
   async function updateOnlyFiles(id: number, files: number[]) {
     try {
-      if (settings().mode === "demo") {
-        demoEngine.updateOnlyFiles(id, files)
-      } else {
-        await liveClient.updateOnlyFiles(id, files)
-      }
+      await liveClient.updateOnlyFiles(id, files)
       await refreshInspector(id)
       await refreshNow()
       toaster("File selection saved", {
@@ -1184,11 +1058,7 @@ export function createShoalStore() {
 
   async function updateSpeedLimits(next: LimitsConfig) {
     try {
-      if (settings().mode === "demo") {
-        demoEngine.setLimits(next)
-      } else {
-        await liveClient.setLimits(next)
-      }
+      await liveClient.setLimits(next)
       setLimits(next)
       toaster("Speed limits updated")
     } catch (err) {
@@ -1200,15 +1070,10 @@ export function createShoalStore() {
   }
 
   function getStreamUrl(id: number, fileIdx: number, filename?: string): string | null {
-    if (settings().mode === "demo") return null
     return liveClient.getStreamUrl(id, fileIdx, filename)
   }
 
   function getPlaylistUrl(id: number): string | null {
-    if (settings().mode === "demo") {
-      const cleanBase = settings().rqbitUrl.trim().replace(/\/+$/, "") || "http://127.0.0.1:3030"
-      return `${cleanBase}/torrents/${id}/playlist`
-    }
     return liveClient.getPlaylistUrl(id)
   }
 
@@ -1227,10 +1092,7 @@ export function createShoalStore() {
 
   async function downloadTorrentMetadata(id: number) {
     try {
-      const { blob, filename } =
-        settings().mode === "demo"
-          ? demoEngine.getTorrentMetadata(id)
-          : await liveClient.getTorrentMetadata(id)
+      const { blob, filename } = await liveClient.getTorrentMetadata(id)
       const url = URL.createObjectURL(blob)
       const a = document.createElement("a")
       a.href = url
@@ -1250,10 +1112,6 @@ export function createShoalStore() {
 
   async function refreshDhtStats() {
     try {
-      if (settings().mode === "demo") {
-        setDhtStats(demoEngine.getDhtStats())
-        return
-      }
       setDhtStats(await liveClient.getDhtStats())
     } catch {
       setDhtStats(null)
@@ -1264,10 +1122,6 @@ export function createShoalStore() {
     onLine: (line: JSONLogLine, raw: string) => void,
     onError: (msg: string | null) => void
   ): () => void {
-    if (settings().mode === "demo") {
-      onError(null)
-      return demoEngine.streamLogs(onLine)
-    }
     return liveClient.streamLogs(onLine, onError)
   }
 

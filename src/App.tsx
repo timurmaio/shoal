@@ -10,9 +10,17 @@ import {
   ToastRegion,
   ToastTitle,
 } from "@ui-sdk/solid/toast"
-import { AddTorrentDialog } from "./components/AddTorrentDialog"
-import { CommandPalette } from "./components/CommandPalette"
-import { DeleteConfirmDialog } from "./components/DeleteConfirmDialog"
+import { CommandPalette } from "./features/navigation/components/CommandPalette"
+import { Sidebar } from "./features/navigation/components/Sidebar"
+import { Topbar } from "./features/navigation/components/Topbar"
+import { SettingsDialog } from "./features/settings/components/SettingsDialog"
+import { TagManagerDialog } from "./features/tags/components/TagManagerDialog"
+import { AddTorrentDialog } from "./features/torrents/components/AddTorrentDialog"
+import { DeleteConfirmDialog } from "./features/torrents/components/DeleteConfirmDialog"
+import { InspectorDrawer } from "./features/torrents/components/InspectorDrawer"
+import { MoveTorrentDialog } from "./features/torrents/components/MoveTorrentDialog"
+import { TorrentRow } from "./features/torrents/components/TorrentRow"
+import { TorrentTable } from "./features/torrents/components/TorrentTable"
 import {
   IconClose,
   IconDownload,
@@ -24,17 +32,9 @@ import {
   IconTag,
   IconTrash,
   ShoalMark,
-} from "./components/Icons"
-import { InspectorDrawer } from "./components/InspectorDrawer"
-import { MoveTorrentDialog } from "./components/MoveTorrentDialog"
-import { SettingsDialog } from "./components/SettingsDialog"
-import { Sidebar } from "./components/Sidebar"
-import { TagManagerDialog } from "./components/TagManagerDialog"
-import { Topbar } from "./components/Topbar"
-import { TorrentRow } from "./components/TorrentRow"
-import { TorrentTable } from "./components/TorrentTable"
+} from "./shared/components/Icons"
+import type { StatusFilter } from "./shared/types/shoal"
 import { createShoalStore } from "./state/store"
-import type { StatusFilter } from "./types/shoal"
 
 const STATUS_LABELS: Record<StatusFilter, string> = {
   all: "All Torrents",
@@ -221,26 +221,6 @@ export function App() {
       <main class="shoal-main">
         <Topbar store={store} onSearchRef={(el) => (searchEl = el)} />
 
-        <Show when={store.connectionStatus() === "demo"}>
-          <div class="shoal-subbar">
-            <div class="shoal-subbar-left">
-              <span>
-                <strong>Demo</strong> · Simulated torrents. Nothing is downloaded.
-              </span>
-            </div>
-            <div class="shoal-subbar-right">
-              <Button
-                onClick={() => {
-                  store.updateSettings({ mode: "live" })
-                  void store.refreshNow()
-                }}
-              >
-                Connect to rqbit
-              </Button>
-            </div>
-          </div>
-        </Show>
-
         <Show when={store.connectionStatus() === "error"}>
           <div class="shoal-subbar" data-tone="error">
             <div class="shoal-subbar-left">
@@ -251,14 +231,6 @@ export function App() {
             </div>
             <div class="shoal-subbar-right">
               <Button onClick={() => void store.refreshNow()}>Retry</Button>
-              <Button
-                onClick={() => {
-                  store.updateSettings({ mode: "demo" })
-                  void store.refreshNow()
-                }}
-              >
-                Use Demo
-              </Button>
               <Button onClick={() => store.setSettingsOpen(true)}>Settings</Button>
             </div>
           </div>
