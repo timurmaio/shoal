@@ -256,7 +256,11 @@ export async function getLaunchAgentStatus(): Promise<LaunchAgentStatus> {
 
   const domain = getGuiDomain()
   try {
-    const { stdout } = await execFileAsync("launchctl", ["print", `${domain}/${LAUNCH_AGENT_LABEL}`])
+    const { stdout } = await execFileAsync(
+      "launchctl",
+      ["print", `${domain}/${LAUNCH_AGENT_LABEL}`],
+      { timeout: 2000 }
+    )
     const pidMatch = stdout.match(/\bpid\s*=\s*(\d+)/)
     const stateMatch = stdout.match(/\bstate\s*=\s*([^\n]+)/)
 

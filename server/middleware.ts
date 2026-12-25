@@ -240,7 +240,8 @@ function assertSameOriginCsrf(req: IncomingMessage): void {
 
 function assertJsonContentType(req: IncomingMessage): void {
   const contentType = req.headers["content-type"]
-  if (typeof contentType !== "string" || !contentType.toLowerCase().includes("application/json")) {
+  const mediaType = typeof contentType === "string" ? contentType.split(";")[0].trim().toLowerCase() : ""
+  if (mediaType !== "application/json") {
     throw new HttpError(415, "Content-Type must be application/json")
   }
 }
@@ -601,18 +602,6 @@ async function executeMoveTorrent(
     .filter((idx) => idx >= 0)
   const nonPaddingCount = (details.files ?? []).filter((f) => !f.attributes?.padding).length
 
-  // 4. Pause torrent and poll stats until paused (up to 3s, 150ms interval).
-  await pauseAndWaitForTorrent(rqbitBase, body.torrentId, authHeaders)
-
-  // 5. Inspect device IDs to decide between crash-safe cross-device copy-before-forget
-  //    and same-device atomic rename.
-  await fs.mkdir(targetFolder, { recursive: true })
-  const [sourceStat, targetStat] = await Promise.all([
-    fs.stat(sourceFolder),
-    fs.stat(targetFolder),
-  ])
-  const isCrossDevice = sourceStat.dev !== targetStat.dev
-
   const existingEntries: string[] = []
   for (const entry of topEntries) {
     const srcPath = path.join(sourceFolder, entry)
@@ -627,6 +616,35 @@ async function executeMoveTorrent(
     }
   }
 
+  // Check for destination collisions BEFORE pausing, forgetting, or copying so we never
+  // overwrite or delete pre-existing user files/folders during a move or rollback.
+  for (const entry of existingEntries) {
+    const destPath = path.join(targetFolder, entry)
+    try {
+      await fs.lstat(destPath)
+      await cleanupBackup()
+      throw new HttpError(409, `Destination already contains "${entry}"`)
+    } catch (err: unknown) {
+      if (err instanceof HttpError) throw err
+      if ((err as { code?: string })?.code !== "ENOENT") {
+        await cleanupBackup()
+        throw err
+      }
+    }
+  }
+
+  // 4. Pause torrent and poll stats until paused (up to 3s, 150ms interval).
+  await pauseAndWaitForTorrent(rqbitBase, body.torrentId, authHeaders)
+
+  // 5. Inspect device IDs to decide between crash-safe cross-device copy-before-forget
+  //    and same-device atomic rename.
+  await fs.mkdir(targetFolder, { recursive: true })
+  const [sourceStat, targetStat] = await Promise.all([
+    fs.stat(sourceFolder),
+    fs.stat(targetFolder),
+  ])
+  const isCrossDevice = sourceStat.dev !== targetStat.dev
+
   let movedCount = 0
 
   if (isCrossDevice) {
@@ -636,9 +654,9 @@ async function executeMoveTorrent(
         const srcPath = path.join(sourceFolder, entry)
         const destPath = path.join(targetFolder, entry)
         await fs.mkdir(path.dirname(destPath), { recursive: true })
-        await fs.cp(srcPath, destPath, { recursive: true, force: true })
-        await fs.stat(destPath)
         copiedDests.push(destPath)
+        await fs.cp(srcPath, destPath, { recursive: true, force: false, errorOnExist: true })
+        await fs.stat(destPath)
         movedCount++
       }
     } catch (copyErr) {

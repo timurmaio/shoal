@@ -571,4 +571,59 @@ describe("crash-safe move guards", () => {
       .catch(() => false)
     expect(backupExists).toBe(false)
   })
+
+  test("refuses move with 409 when destination already contains a same-named folder without touching existing files or forgetting torrent", async () => {
+    const tmpDir = await makeTempDir("shoal-sec-collision-")
+    const srcDir = path.join(tmpDir, "src")
+    const dstDir = path.join(tmpDir, "dst")
+    await fs.mkdir(path.join(srcDir, "Subs"), { recursive: true })
+    await fs.mkdir(path.join(dstDir, "Subs"), { recursive: true })
+    await fs.writeFile(path.join(srcDir, "Subs", "new.srt"), "new-sub")
+    await fs.writeFile(path.join(dstDir, "Subs", "keep.srt"), "precious-existing-data")
+
+    const calledEndpoints: string[] = []
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url
+      const parsed = new URL(url)
+      calledEndpoints.push(parsed.pathname)
+      if (parsed.pathname === "/torrents/9") {
+        return new Response(
+          JSON.stringify({
+            id: 9,
+            info_hash: "deadbeef99",
+            name: "Movie",
+            output_folder: srcDir,
+            files: [{ name: "Subs/new.srt", components: ["Subs", "new.srt"], included: true }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      }
+      if (parsed.pathname === "/torrents/9/metadata") {
+        return new Response(Buffer.from("d8:announce4:test4:infod4:name5:Movieee"), {
+          status: 200,
+        })
+      }
+      return new Response("{}", { status: 200 })
+    }) as typeof fetch
+
+    setShoalRuntimeContext({ dataDir: tmpDir })
+
+    const res = await invoke("POST", "/api/shoal/move", {
+      body: {
+        rqbitUrl: "http://127.0.0.1:3032",
+        torrentId: 9,
+        infoHash: "deadbeef99",
+        targetFolder: dstDir,
+      },
+    })
+    expect(res.statusCode).toBe(409)
+    expect(String(res.json?.error)).toContain('Destination already contains "Subs"')
+    // Neither pause nor forget was called, and existing destination data is untouched.
+    expect(calledEndpoints).not.toContain("/torrents/9/pause")
+    expect(calledEndpoints).not.toContain("/torrents/9/forget")
+    expect(await fs.readFile(path.join(dstDir, "Subs", "keep.srt"), "utf8")).toBe(
+      "precious-existing-data"
+    )
+    expect(await fs.readFile(path.join(srcDir, "Subs", "new.srt"), "utf8")).toBe("new-sub")
+  })
 })
