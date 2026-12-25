@@ -18,7 +18,13 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/solid/tabs"
 import { Textarea } from "@ui-sdk/solid/textarea"
 import type { DiskUsageInfo } from "../../../shared/api/rqbit-client"
 import { DialogHeader } from "../../../shared/components/DialogHeader"
-import { IconClose, IconDownload, IconFile, IconSparkleMove } from "../../../shared/components/Icons"
+import {
+  IconAlert,
+  IconClose,
+  IconDownload,
+  IconFile,
+  IconSparkleMove,
+} from "../../../shared/components/Icons"
 import type { TorrentFile } from "../../../shared/types/rqbit"
 import {
   computeOnlyFilesParam,
@@ -56,6 +62,16 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
   const [previewSeenPeers, setPreviewSeenPeers] = createSignal<string[] | null>(null)
   const [folderDisk, setFolderDisk] = createSignal<DiskUsageInfo | null>(null)
   const [folderPickerOpen, setFolderPickerOpen] = createSignal(false)
+  let inspectGeneration = 0
+
+  function clearPreview() {
+    inspectGeneration += 1
+    setInspecting(false)
+    setPreviewFiles(null)
+    setPreviewName(null)
+    setPreviewSeenPeers(null)
+    setSelectedFileIndices([])
+  }
 
   createEffect(
     () => props.store.addDialogOpen(),
@@ -64,6 +80,9 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
         const dropped = props.store.pendingDropFiles()
         const magnet = props.store.pendingMagnetText()
         const tag = props.store.pendingAddTagId()
+        props.store.setPendingDropFiles([])
+        props.store.setPendingMagnetText("")
+        props.store.setPendingAddTagId(null)
         setFiles(dropped)
         setMagnetText(magnet)
         setSelectedTagId(tag || "__none__")
@@ -72,10 +91,9 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
         setDownloadDirectToTagFolder(false)
         setStartPaused(false)
         setOverwrite(true)
-        setPreviewFiles(null)
-        setPreviewName(null)
-        setPreviewSeenPeers(null)
-        setSelectedFileIndices([])
+        clearPreview()
+      } else {
+        clearPreview()
       }
     }
   )
@@ -113,16 +131,19 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
         return
       }
       let cancelled = false
-      void props.store.getDiskUsage(folder).then(
-        (usage) => {
-          if (!cancelled) setFolderDisk(usage)
-        },
-        () => {
-          if (!cancelled) setFolderDisk(null)
-        }
-      )
+      const timer = window.setTimeout(() => {
+        void props.store.getDiskUsage(folder).then(
+          (usage) => {
+            if (!cancelled) setFolderDisk(usage)
+          },
+          () => {
+            if (!cancelled) setFolderDisk(null)
+          }
+        )
+      }, 200)
       return () => {
         cancelled = true
+        window.clearTimeout(timer)
       }
     }
   )
@@ -141,7 +162,7 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
   const folderTooSmall = () => {
     const disk = folderDisk()
     const needed = selectedBytes()
-    return Boolean(disk && needed > disk.availableBytes)
+    return Boolean(disk && disk.mounted !== false && needed > disk.availableBytes)
   }
 
   async function handleInspect() {
@@ -158,9 +179,11 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
       return
     }
 
+    const generation = ++inspectGeneration
     setInspecting(true)
     try {
       const res = await props.store.inspectBeforeAdd(source)
+      if (generation !== inspectGeneration) return
       setPreviewFiles(res.details.files ?? [])
       setPreviewName(res.details.name)
       setPreviewSeenPeers(res.seen_peers ? res.seen_peers.slice(0, 32) : null)
@@ -169,12 +192,13 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
         setCustomFolder(res.output_folder)
       }
     } catch (err) {
+      if (generation !== inspectGeneration) return
       props.store.toaster("Preview failed", {
         type: "error",
         description: err instanceof Error ? err.message : String(err),
       })
     } finally {
-      setInspecting(false)
+      if (generation === inspectGeneration) setInspecting(false)
     }
   }
 
@@ -247,7 +271,10 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
             <Tabs
               value={activeTab()}
               onValueChange={(val) => {
-                if (typeof val === "string") setActiveTab(val)
+                if (typeof val === "string" && val !== activeTab()) {
+                  setActiveTab(val)
+                  clearPreview()
+                }
               }}
             >
               <TabsList aria-label="Torrent source type">
@@ -263,8 +290,7 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
                   value={files()}
                   onValueChange={(next) => {
                     setFiles(next)
-                    setPreviewFiles(null)
-                    setPreviewSeenPeers(null)
+                    clearPreview()
                   }}
                 >
                   <FileInputDropzone>
@@ -303,8 +329,7 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
                     value={magnetText()}
                     onInput={(e) => {
                       setMagnetText(e.currentTarget.value)
-                      setPreviewFiles(null)
-                      setPreviewSeenPeers(null)
+                      clearPreview()
                     }}
                   />
                 </Field>
@@ -383,13 +408,40 @@ export function AddTorrentDialog(props: AddTorrentDialogProps) {
                   Browse…
                 </Button>
               </div>
-              <FieldDescription class="tabular-nums">
-                <Show when={folderDisk()} fallback={"\u00a0"}>
-                  {(disk) =>
-                    `${formatBytes(disk().availableBytes)} free of ${formatBytes(disk().totalBytes)}`
-                  }
-                </Show>
-              </FieldDescription>
+              <Show
+                when={folderDisk()?.mounted === false ? folderDisk() : null}
+                fallback={
+                  <FieldDescription class="tabular-nums">
+                    <Show when={folderDisk()} fallback={"\u00a0"}>
+                      {(disk) =>
+                        `${formatBytes(disk().availableBytes)} free of ${formatBytes(disk().totalBytes)}`
+                      }
+                    </Show>
+                  </FieldDescription>
+                }
+              >
+                {(disk) => (
+                  <div
+                    role="status"
+                    class="flex items-start gap-2 px-2.5 py-2 rounded-ui border border-[color-mix(in_oklab,var(--shoal-paused)_35%,var(--ui-border))] bg-[color-mix(in_oklab,var(--shoal-paused)_10%,var(--ui-background))] text-xs leading-[1.4]"
+                  >
+                    <span class="text-paused shrink-0 mt-0.5 inline-flex items-center">
+                      <IconAlert width={14} height={14} />
+                    </span>
+                    <span class="min-w-0 [overflow-wrap:anywhere]">
+                      External drive{" "}
+                      <strong class="font-semibold">
+                        "{disk().driveName || "External drive"}"
+                      </strong>{" "}
+                      is disconnected (
+                      <span class="font-mono text-[0.6875rem]">
+                        {disk().mountRoot || disk().path}
+                      </span>
+                      ).
+                    </span>
+                  </div>
+                )}
+              </Show>
               <Show when={folderTooSmall() ? folderDisk() : null}>
                 {(disk) => (
                   <div

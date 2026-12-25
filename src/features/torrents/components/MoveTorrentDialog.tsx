@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { Button } from "@ui-sdk/solid/button"
 import { Dialog, DialogBackdrop, DialogClose, DialogContent } from "@ui-sdk/solid/dialog"
 import { Field, FieldDescription, FieldLabel } from "@ui-sdk/solid/field"
@@ -7,7 +7,7 @@ import { Switch, SwitchThumb } from "@ui-sdk/solid/switch"
 import type { DiskUsageInfo } from "../../../shared/api/rqbit-client"
 import { BreakableName } from "../../../shared/components/BreakableName"
 import { DialogHeader } from "../../../shared/components/DialogHeader"
-import { IconFolderMove } from "../../../shared/components/Icons"
+import { IconAlert, IconFolderMove } from "../../../shared/components/Icons"
 import { formatBytes } from "../../../shared/utils/format"
 import type { ShoalStore } from "../../../state/store"
 import { FolderPickerDialog } from "../../settings/components/FolderPickerDialog"
@@ -44,28 +44,33 @@ export function MoveTorrentDialog(props: MoveTorrentDialogProps) {
         return
       }
       let cancelled = false
-      void props.store.getDiskUsage(folder).then(
-        (usage) => {
-          if (!cancelled) setFolderDisk(usage)
-        },
-        () => {
-          if (!cancelled) setFolderDisk(null)
-        }
-      )
+      const timer = window.setTimeout(() => {
+        void props.store.getDiskUsage(folder).then(
+          (usage) => {
+            if (!cancelled) setFolderDisk(usage)
+          },
+          () => {
+            if (!cancelled) setFolderDisk(null)
+          }
+        )
+      }, 200)
       return () => {
         cancelled = true
+        window.clearTimeout(timer)
       }
     }
   )
 
   const folderTooSmall = () => {
     const disk = folderDisk()
-    return Boolean(disk && neededBytes() > disk.availableBytes)
+    return Boolean(disk && disk.mounted !== false && neededBytes() > disk.availableBytes)
   }
 
   createEffect(
-    () => targets(),
-    (list) => {
+    () => props.store.moveTargetIds().join(","),
+    (idsKey) => {
+      if (!idsKey) return
+      const list = untrack(() => targets())
       if (list.length > 0) {
         setTargetFolder(list[0].output_folder)
         setSelectedPresetTagId(null)
@@ -129,6 +134,7 @@ export function MoveTorrentDialog(props: MoveTorrentDialogProps) {
                         type="button"
                         class="shrink-0 flex items-center gap-2 w-full px-3 py-2 max-[860px]:min-h-11 border border-border rounded-ui bg-surface text-foreground text-left cursor-pointer hover:bg-hover hover:border-input data-[active=true]:bg-selected data-[active=true]:border-primary"
                         data-active={selectedPresetTagId() === tag.id ? "true" : "false"}
+                        aria-pressed={selectedPresetTagId() === tag.id ? "true" : "false"}
                         onClick={() => {
                           setSelectedPresetTagId(tag.id)
                           setTargetFolder(tag.targetFolder)
@@ -170,13 +176,40 @@ export function MoveTorrentDialog(props: MoveTorrentDialogProps) {
                   Browse…
                 </Button>
               </div>
-              <FieldDescription class="tabular-nums">
-                <Show when={folderDisk()} fallback={"\u00a0"}>
-                  {(disk) =>
-                    `${formatBytes(neededBytes())} to move · ${formatBytes(disk().availableBytes)} free of ${formatBytes(disk().totalBytes)}`
-                  }
-                </Show>
-              </FieldDescription>
+              <Show
+                when={folderDisk()?.mounted === false ? folderDisk() : null}
+                fallback={
+                  <FieldDescription class="tabular-nums">
+                    <Show when={folderDisk()} fallback={"\u00a0"}>
+                      {(disk) =>
+                        `${formatBytes(neededBytes())} to move · ${formatBytes(disk().availableBytes)} free of ${formatBytes(disk().totalBytes)}`
+                      }
+                    </Show>
+                  </FieldDescription>
+                }
+              >
+                {(disk) => (
+                  <div
+                    role="status"
+                    class="flex items-start gap-2 px-2.5 py-2 rounded-ui border border-[color-mix(in_oklab,var(--shoal-paused)_35%,var(--ui-border))] bg-[color-mix(in_oklab,var(--shoal-paused)_10%,var(--ui-background))] text-xs leading-[1.4]"
+                  >
+                    <span class="text-paused shrink-0 mt-0.5 inline-flex items-center">
+                      <IconAlert width={14} height={14} />
+                    </span>
+                    <span class="min-w-0 [overflow-wrap:anywhere]">
+                      External drive{" "}
+                      <strong class="font-semibold">
+                        "{disk().driveName || "External drive"}"
+                      </strong>{" "}
+                      is disconnected (
+                      <span class="font-mono text-[0.6875rem]">
+                        {disk().mountRoot || disk().path}
+                      </span>
+                      ).
+                    </span>
+                  </div>
+                )}
+              </Show>
               <Show when={folderTooSmall() ? folderDisk() : null}>
                 {(disk) => (
                   <div

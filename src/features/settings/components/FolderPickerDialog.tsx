@@ -1,11 +1,11 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js"
 import { Button } from "@ui-sdk/solid/button"
 import { Dialog, DialogBackdrop, DialogClose, DialogContent } from "@ui-sdk/solid/dialog"
 import { Input } from "@ui-sdk/solid/input"
 import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@ui-sdk/solid/meter"
 import type { FolderListResponse } from "../../../shared/api/rqbit-client"
 import { DialogHeader } from "../../../shared/components/DialogHeader"
-import { IconArrowUp, IconFolder } from "../../../shared/components/Icons"
+import { IconAlert, IconArrowUp, IconFolder } from "../../../shared/components/Icons"
 import { formatBytes } from "../../../shared/utils/format"
 import { isInsideFolder } from "../../tags/utils/tag-folders"
 import { PlaceChips } from "./PlaceChips"
@@ -124,9 +124,10 @@ export function FolderPickerDialog(props: FolderPickerDialogProps) {
   }
 
   createEffect(
-    () => (props.open ? props.initialPath : null),
-    (path) => {
-      if (path === null) return
+    () => props.open,
+    (open) => {
+      if (!open) return
+      const path = untrack(() => props.initialPath)
       setNewFolderName("")
       void loadPath(path.trim() ? path : undefined)
       return () => {
@@ -302,23 +303,50 @@ export function FolderPickerDialog(props: FolderPickerDialogProps) {
           </p>
         </Show>
 
-        <div
-          class="flex flex-col gap-1.5 [&_[data-slot=meter]]:min-w-0 [&_[data-slot=meter-value]]:text-muted-foreground [&_[data-slot=meter-value]]:tabular-nums"
-          data-usage={diskUsageLevel(disk()?.usedPercent ?? 0)}
+        <Show
+          when={disk()?.mounted === false ? disk() : null}
+          fallback={
+            <div
+              class="flex flex-col gap-1.5 [&_[data-slot=meter]]:min-w-0 [&_[data-slot=meter-value]]:text-muted-foreground [&_[data-slot=meter-value]]:tabular-nums"
+              data-usage={diskUsageLevel(disk()?.usedPercent ?? 0)}
+            >
+              <Meter
+                min={0}
+                max={100}
+                value={disk()?.usedPercent ?? 0}
+                getValueLabel={(value) => `${diskLabel()}, ${Math.round(value)}% used`}
+              >
+                <MeterLabel>Disk</MeterLabel>
+                <MeterValue>{diskLabel()}</MeterValue>
+                <MeterTrack>
+                  <MeterIndicator />
+                </MeterTrack>
+              </Meter>
+            </div>
+          }
         >
-          <Meter
-            min={0}
-            max={100}
-            value={disk()?.usedPercent ?? 0}
-            getValueLabel={(value) => `${diskLabel()}, ${Math.round(value)}% used`}
-          >
-            <MeterLabel>Disk</MeterLabel>
-            <MeterValue>{diskLabel()}</MeterValue>
-            <MeterTrack>
-              <MeterIndicator />
-            </MeterTrack>
-          </Meter>
-        </div>
+          {(info) => (
+            <div
+              role="status"
+              class="flex items-start gap-2 px-2.5 py-2 rounded-ui border border-[color-mix(in_oklab,var(--shoal-paused)_35%,var(--ui-border))] bg-[color-mix(in_oklab,var(--shoal-paused)_10%,var(--ui-background))] text-xs leading-[1.4]"
+            >
+              <span class="text-paused shrink-0 mt-0.5 inline-flex items-center">
+                <IconAlert width={14} height={14} />
+              </span>
+              <span class="min-w-0 [overflow-wrap:anywhere]">
+                External drive{" "}
+                <strong class="font-semibold">
+                  "{info().driveName || "External drive"}"
+                </strong>{" "}
+                is disconnected (
+                <span class="font-mono text-[0.6875rem]">
+                  {info().mountRoot || info().path}
+                </span>
+                ).
+              </span>
+            </div>
+          )}
+        </Show>
 
         <div class="flex items-center justify-end gap-2 pt-1 max-[640px]:flex-wrap max-[640px]:[&>[data-slot=button]]:flex-auto max-[640px]:[&>[data-slot=dialog-close]]:flex-auto max-[640px]:[&_[data-slot=button]]:h-11 max-[640px]:[&_[data-slot=dialog-close]]:h-11">
           <DialogClose>Cancel</DialogClose>

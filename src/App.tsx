@@ -85,23 +85,34 @@ export function App() {
     return Array.from(types).includes("Files")
   }
 
+  function hasOpenDialog(): boolean {
+    return Boolean(document.querySelector('[role="dialog"], [role="alertdialog"]'))
+  }
+
+  function resetDragCurtain() {
+    dragDepth = 0
+    setFileDragActive(false)
+    setCurtainHoverTagId(null)
+  }
+
   createEffect(
     () => undefined,
     () => {
       const onDragEnter = (e: DragEvent) => {
-        if (!isExternalFileDrag(e)) return
+        if (!isExternalFileDrag(e) || hasOpenDialog()) return
         e.preventDefault()
         dragDepth++
         setFileDragActive(true)
       }
 
       const onDragOver = (e: DragEvent) => {
-        if (!isExternalFileDrag(e)) return
+        if (!isExternalFileDrag(e) || hasOpenDialog()) return
         e.preventDefault()
       }
 
       const onDragLeave = (e: DragEvent) => {
         if (!isExternalFileDrag(e)) return
+        if (hasOpenDialog() && !fileDragActive()) return
         e.preventDefault()
         dragDepth = Math.max(0, dragDepth - 1)
         if (dragDepth === 0) {
@@ -110,13 +121,19 @@ export function App() {
         }
       }
 
+      const onDropCapture = () => {
+        if (hasOpenDialog()) {
+          resetDragCurtain()
+          return
+        }
+        queueMicrotask(resetDragCurtain)
+      }
+
       const onDrop = (e: DragEvent) => {
-        if (!isExternalFileDrag(e)) return
+        if (!isExternalFileDrag(e) || hasOpenDialog()) return
         e.preventDefault()
-        dragDepth = 0
         const targetTag = curtainHoverTagId()
-        setFileDragActive(false)
-        setCurtainHoverTagId(null)
+        resetDragCurtain()
 
         const files = Array.from(e.dataTransfer?.files || []).filter((f) =>
           f.name.toLowerCase().endsWith(".torrent")
@@ -129,6 +146,7 @@ export function App() {
       }
 
       const onPaste = (e: ClipboardEvent) => {
+        if (hasOpenDialog()) return
         const target = e.target as HTMLElement | null
         if (
           target &&
@@ -144,8 +162,11 @@ export function App() {
       }
 
       const onKeyDown = (e: KeyboardEvent) => {
+        if (e.defaultPrevented) return
+
         const isMod = e.metaKey || e.ctrlKey
         if (isMod && e.key.toLowerCase() === "k") {
+          if (!store.commandPaletteOpen() && hasOpenDialog()) return
           e.preventDefault()
           store.setCommandPaletteOpen(!store.commandPaletteOpen())
           return
@@ -154,13 +175,22 @@ export function App() {
         const target = e.target as HTMLElement | null
         const inField =
           target &&
-          (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable)
         if (inField) return
 
-        // Ignore global list shortcuts while any dialog or drawer is open
-        if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+        // Ignore global list shortcuts while any dialog, drawer, menu, or listbox is open
+        if (
+          document.querySelector(
+            '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]'
+          )
+        ) {
+          return
+        }
 
-        if ((isMod && e.key.toLowerCase() === "f") || (e.key === "/" && !isMod)) {
+        if ((isMod && e.key.toLowerCase() === "f") || (e.key === "/" && !isMod && !e.altKey)) {
           e.preventDefault()
           searchEl?.focus()
           searchEl?.select()
@@ -176,7 +206,7 @@ export function App() {
         ) {
           e.preventDefault()
           store.setDeleteTargetIds(store.selectedIds())
-        } else if (e.key === "a" && !isMod && !store.addDialogOpen()) {
+        } else if (e.key === "a" && !isMod && !e.altKey && !store.addDialogOpen()) {
           e.preventDefault()
           store.setPendingDropFiles([])
           store.setPendingMagnetText("")
@@ -188,7 +218,10 @@ export function App() {
       window.addEventListener("dragenter", onDragEnter)
       window.addEventListener("dragover", onDragOver)
       window.addEventListener("dragleave", onDragLeave)
+      window.addEventListener("drop", onDropCapture, true)
       window.addEventListener("drop", onDrop)
+      window.addEventListener("dragend", resetDragCurtain)
+      window.addEventListener("blur", resetDragCurtain)
       window.addEventListener("paste", onPaste)
       window.addEventListener("keydown", onKeyDown)
 
@@ -196,7 +229,10 @@ export function App() {
         window.removeEventListener("dragenter", onDragEnter)
         window.removeEventListener("dragover", onDragOver)
         window.removeEventListener("dragleave", onDragLeave)
+        window.removeEventListener("drop", onDropCapture, true)
         window.removeEventListener("drop", onDrop)
+        window.removeEventListener("dragend", resetDragCurtain)
+        window.removeEventListener("blur", resetDragCurtain)
         window.removeEventListener("paste", onPaste)
         window.removeEventListener("keydown", onKeyDown)
       }
@@ -231,7 +267,7 @@ export function App() {
           {(drive) => (
             <div
               role="status"
-              class="flex items-center justify-between gap-3 px-5 py-2 border-b border-[color-mix(in_oklab,var(--shoal-paused)_35%,var(--ui-border))] bg-[color-mix(in_oklab,var(--shoal-paused)_10%,var(--ui-background))] text-xs shrink-0 max-[860px]:ps-[max(0.75rem,env(safe-area-inset-left))] max-[860px]:pe-[max(0.75rem,env(safe-area-inset-right))] [&_[data-slot=button]]:h-7 [&_[data-slot=button]]:px-2.5 [&_[data-slot=button]]:text-xs max-[860px]:[&_[data-slot=button]]:h-9"
+              class="flex items-center justify-between gap-3 px-5 py-2 border-b border-[color-mix(in_oklab,var(--shoal-paused)_35%,var(--ui-border))] bg-[color-mix(in_oklab,var(--shoal-paused)_10%,var(--ui-background))] text-xs shrink-0 max-[640px]:flex-wrap max-[860px]:ps-[max(0.75rem,env(safe-area-inset-left))] max-[860px]:pe-[max(0.75rem,env(safe-area-inset-right))] [&_[data-slot=button]]:h-7 [&_[data-slot=button]]:px-2.5 [&_[data-slot=button]]:text-xs max-[860px]:[&_[data-slot=button]]:h-9"
             >
               <div class="flex items-center gap-2 min-w-0">
                 <span class="text-paused shrink-0 inline-flex items-center">
@@ -250,7 +286,7 @@ export function App() {
                 </span>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
-                <Button onClick={() => store.setSettingsOpen(true)}>Change Folder</Button>
+                <Button onClick={() => store.openSettings("downloads")}>Change Folder</Button>
               </div>
             </div>
           )}
@@ -258,8 +294,8 @@ export function App() {
 
         <Show when={store.connectionStatus() === "error"}>
           <div
-            class="flex items-center justify-between gap-3 px-5 py-2 border-b border-border bg-muted text-xs shrink-0 data-[tone=error]:bg-[color-mix(in_oklab,var(--ui-destructive)_10%,var(--ui-background))] data-[tone=error]:border-b-[color-mix(in_oklab,var(--ui-destructive)_30%,var(--ui-border))] max-[860px]:ps-[max(0.75rem,env(safe-area-inset-left))] max-[860px]:pe-[max(0.75rem,env(safe-area-inset-right))] [&_[data-slot=button]]:h-7 [&_[data-slot=button]]:px-2.5 [&_[data-slot=button]]:text-xs max-[860px]:[&_[data-slot=button]]:h-9"
-            data-tone="error"
+            role="alert"
+            class="flex items-center justify-between gap-3 px-5 py-2 border-b border-b-[color-mix(in_oklab,var(--ui-destructive)_30%,var(--ui-border))] bg-[color-mix(in_oklab,var(--ui-destructive)_10%,var(--ui-background))] text-xs shrink-0 max-[640px]:flex-wrap max-[860px]:ps-[max(0.75rem,env(safe-area-inset-left))] max-[860px]:pe-[max(0.75rem,env(safe-area-inset-right))] [&_[data-slot=button]]:h-7 [&_[data-slot=button]]:px-2.5 [&_[data-slot=button]]:text-xs max-[860px]:[&_[data-slot=button]]:h-9"
           >
             <div class="flex items-center gap-2.5 min-w-0 [&>strong]:shrink-0">
               <strong>Can't reach rqbit</strong>
@@ -269,14 +305,14 @@ export function App() {
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               <Button onClick={() => void store.refreshNow()}>Retry</Button>
-              <Button onClick={() => store.setSettingsOpen(true)}>Settings</Button>
+              <Button onClick={() => store.openSettings("connection")}>Settings</Button>
             </div>
           </div>
         </Show>
 
         {/* Fixed height so bulk actions replace the title without shifting the list. */}
         <div
-          class="flex items-center justify-between gap-3 h-11 max-[860px]:h-12 px-5 border-b border-border bg-background text-xs text-muted-foreground shrink-0 data-[bulk=true]:bg-selected max-[860px]:ps-[max(0.75rem,env(safe-area-inset-left))] max-[860px]:pe-[max(0.75rem,env(safe-area-inset-right))] [&_[data-slot=button]]:h-7 [&_[data-slot=button]]:px-2.5 [&_[data-slot=button]]:text-xs max-[860px]:[&_[data-slot=button]]:h-9 max-[640px]:data-[bulk=true]:[&_[data-slot=button]]:w-10 max-[640px]:data-[bulk=true]:[&_[data-slot=button]]:p-0 max-[640px]:data-[bulk=true]:[&_[data-slot=button]_span]:hidden"
+          class="flex items-center justify-between gap-3 max-[420px]:gap-2 h-11 max-[860px]:h-12 px-5 border-b border-border bg-background text-xs text-muted-foreground shrink-0 data-[bulk=true]:bg-selected max-[860px]:ps-[max(0.75rem,env(safe-area-inset-left))] max-[860px]:pe-[max(0.75rem,env(safe-area-inset-right))] [&_[data-slot=button]]:h-7 [&_[data-slot=button]]:px-2.5 [&_[data-slot=button]]:text-xs max-[860px]:[&_[data-slot=button]]:h-9 max-[640px]:data-[bulk=true]:[&_[data-slot=button]]:w-9 max-[640px]:data-[bulk=true]:[&_[data-slot=button]]:p-0 max-[640px]:data-[bulk=true]:[&_[data-slot=button]_span]:hidden"
           data-bulk={store.selectedIds().length > 0 ? "true" : "false"}
         >
           <div class="flex items-center gap-2.5 min-w-0">
@@ -292,7 +328,8 @@ export function App() {
               when={store.selectedIds().length === 0}
               fallback={
                 <span class="text-[0.8125rem] font-semibold text-foreground whitespace-nowrap tabular-nums">
-                  {store.selectedIds().length} selected
+                  {store.selectedIds().length}
+                  <span class="max-[420px]:hidden"> selected</span>
                 </span>
               }
             >
@@ -473,7 +510,7 @@ export function App() {
               <For each={store.tags()}>
                 {(tag) => (
                   <div
-                    class="min-w-0 max-w-56 inline-flex items-center gap-[0.4rem] px-3.5 py-2 rounded-ui border border-dashed border-[color-mix(in_oklab,var(--tag-color,var(--ui-primary))_55%,var(--ui-border))] bg-[color-mix(in_oklab,var(--tag-color,var(--ui-primary))_10%,var(--ui-background))] text-foreground text-[0.8125rem] font-medium transition-[transform,background-color] duration-150 ease-shoal motion-reduce:transition-[background-color,border-color] motion-reduce:transform-none data-[over=true]:border-solid data-[over=true]:border-[var(--tag-color,var(--ui-primary))] data-[over=true]:bg-[color-mix(in_oklab,var(--tag-color,var(--ui-primary))_22%,var(--ui-background))] data-[over=true]:scale-[1.03]"
+                    class="min-w-0 max-w-56 inline-flex items-center gap-[0.4rem] px-3.5 py-2 rounded-ui border border-dashed border-[color-mix(in_oklab,var(--tag-color,var(--ui-primary))_55%,var(--ui-border))] bg-[color-mix(in_oklab,var(--tag-color,var(--ui-primary))_10%,var(--ui-background))] text-foreground text-[0.8125rem] font-medium transition-[scale,background-color,border-color] duration-150 ease-shoal motion-reduce:transition-[background-color,border-color] motion-reduce:scale-none [&>*]:pointer-events-none data-[over=true]:border-solid data-[over=true]:border-[var(--tag-color,var(--ui-primary))] data-[over=true]:bg-[color-mix(in_oklab,var(--tag-color,var(--ui-primary))_22%,var(--ui-background))] data-[over=true]:scale-[1.03]"
                     style={{ "--tag-color": tag.color }}
                     data-over={curtainHoverTagId() === tag.id ? "true" : "false"}
                     onDragEnter={() => setCurtainHoverTagId(tag.id)}
@@ -511,7 +548,7 @@ export function App() {
       {/* Native ui-sdk Toast Region */}
       <ToastRegion toaster={store.toaster}>
         {() => (
-          <Toast>
+          <Toast class="overflow-hidden">
             <ToastTitle class="flex-1" />
             <ToastDescription />
             <ToastAction data-variant="solid" class="text-xs font-medium" />

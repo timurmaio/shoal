@@ -184,7 +184,7 @@ export function Sidebar(props: SidebarProps) {
           onClick={() => props.store.setSettingsOpen(true)}
           title="Connection & server settings"
         >
-          <span class="size-[0.4375rem] rounded-full bg-muted-foreground shrink-0 group-data-[status=connected]:bg-up group-data-[status=demo]:bg-down group-data-[status=error]:bg-destructive" />
+          <span class="size-[0.4375rem] rounded-full bg-muted-foreground shrink-0 group-data-[status=connected]:bg-up group-data-[status=error]:bg-destructive" />
           <span class="truncate">{connLabel()}</span>
         </button>
       </div>
@@ -204,6 +204,7 @@ export function Sidebar(props: SidebarProps) {
                   type="button"
                   class={NAV_ITEM_CLASS}
                   data-active={active() ? "true" : "false"}
+                  aria-current={active() ? "page" : undefined}
                   onClick={() => {
                     props.store.setStatusFilter(item.id)
                     props.store.setActiveTagId(null)
@@ -246,6 +247,7 @@ export function Sidebar(props: SidebarProps) {
                     type="button"
                     class={`${NAV_ITEM_CLASS} [@media(hover:none)]:pe-9`}
                     data-active={active() ? "true" : "false"}
+                    aria-current={active() ? "page" : undefined}
                     data-drop-target={dragOverTagId() === tag.id ? "true" : "false"}
                     title={
                       tag.autoMoveOnComplete
@@ -425,7 +427,7 @@ export function Sidebar(props: SidebarProps) {
                 type="button"
                 class="flex items-center justify-between gap-2 w-full -mx-1 px-1 py-0.5 border-0 rounded-ui bg-transparent text-left cursor-pointer hover:bg-hover transition-colors duration-150 ease-shoal"
                 title={`Disconnected: ${info().mountRoot || info().path || props.store.settings().defaultDownloadFolder}`}
-                onClick={() => props.store.setSettingsOpen(true)}
+                onClick={() => props.store.openSettings("downloads")}
               >
                 <span class="text-[0.6875rem] text-muted-foreground shrink-0">Disk</span>
                 <span class="inline-flex items-center gap-1 min-w-0 text-[0.6875rem] font-medium text-paused">
