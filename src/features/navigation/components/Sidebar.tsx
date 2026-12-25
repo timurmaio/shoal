@@ -397,20 +397,44 @@ export function Sidebar(props: SidebarProps) {
         <div
           class="flex flex-col gap-1 pt-1.5 border-t border-border [&_[data-slot=meter]]:flex [&_[data-slot=meter]]:flex-wrap [&_[data-slot=meter]]:items-baseline [&_[data-slot=meter]]:justify-between [&_[data-slot=meter]]:gap-x-2 [&_[data-slot=meter]]:gap-y-1 [&_[data-slot=meter]]:min-w-0 [&_[data-slot=meter-label]]:text-[0.6875rem] [&_[data-slot=meter-label]]:text-muted-foreground [&_[data-slot=meter-value]]:text-[0.6875rem] [&_[data-slot=meter-value]]:text-muted-foreground [&_[data-slot=meter-value]]:font-mono [&_[data-slot=meter-value]]:tabular-nums [&_[data-slot=meter-track]]:basis-full [&_[data-slot=meter-track]]:w-full [&_[data-slot=meter-track]]:h-1.5"
           data-usage={diskUsageLevel(props.store.diskUsage()?.usedPercent ?? 0)}
-          title={props.store.settings().defaultDownloadFolder}
+          title={
+            props.store.diskUsage()?.mounted === false
+              ? undefined
+              : props.store.settings().defaultDownloadFolder
+          }
         >
-          <Meter
-            min={0}
-            max={100}
-            value={props.store.diskUsage()?.usedPercent ?? 0}
-            getValueLabel={(value) => `${diskLabel()}, ${Math.round(value)}% used`}
+          <Show
+            when={props.store.diskUsage()?.mounted === false ? props.store.diskUsage() : null}
+            fallback={
+              <Meter
+                min={0}
+                max={100}
+                value={props.store.diskUsage()?.usedPercent ?? 0}
+                getValueLabel={(value) => `${diskLabel()}, ${Math.round(value)}% used`}
+              >
+                <MeterLabel>Disk</MeterLabel>
+                <MeterValue>{diskLabel()}</MeterValue>
+                <MeterTrack>
+                  <MeterIndicator />
+                </MeterTrack>
+              </Meter>
+            }
           >
-            <MeterLabel>Disk</MeterLabel>
-            <MeterValue>{diskLabel()}</MeterValue>
-            <MeterTrack>
-              <MeterIndicator />
-            </MeterTrack>
-          </Meter>
+            {(info) => (
+              <button
+                type="button"
+                class="flex items-center justify-between gap-2 w-full -mx-1 px-1 py-0.5 border-0 rounded-ui bg-transparent text-left cursor-pointer hover:bg-hover transition-colors duration-150 ease-shoal"
+                title={`Disconnected: ${info().mountRoot || info().path || props.store.settings().defaultDownloadFolder}`}
+                onClick={() => props.store.setSettingsOpen(true)}
+              >
+                <span class="text-[0.6875rem] text-muted-foreground shrink-0">Disk</span>
+                <span class="inline-flex items-center gap-1 min-w-0 text-[0.6875rem] font-medium text-paused">
+                  <IconAlert width={11} height={11} class="shrink-0" />
+                  <span class="truncate">{info().driveName ?? "Drive"} · Disconnected</span>
+                </span>
+              </button>
+            )}
+          </Show>
         </div>
       </div>
     </aside>

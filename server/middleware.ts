@@ -10,6 +10,7 @@ import {
   saveServerConfig,
   validateServerConfigPatch,
 } from "./config.ts"
+import { assertDriveMounted, checkMountAvailability, DriveNotMountedError } from "./drives.ts"
 import { getLaunchAgentStatus } from "./service.ts"
 import type { RqbitSupervisor } from "./supervisor.ts"
 
@@ -140,6 +141,7 @@ export async function handleMoveTorrent(body: MoveRequestBody) {
 async function executeMoveTorrent(body: MoveRequestBody) {
   const rqbitBase = normalizeBaseUrl(body.rqbitUrl)
   const targetFolder = path.resolve(body.targetFolder.trim())
+  await assertDriveMounted(targetFolder)
   const authHeaders: Record<string, string> = body.authHeader
     ? { Authorization: body.authHeader }
     : {}
@@ -293,6 +295,9 @@ interface DiskUsagePayload {
   freeBytes: number
   availableBytes: number
   usedPercent: number
+  mounted: boolean
+  mountRoot: string | null
+  driveName: string | null
 }
 
 interface FolderPlace {
@@ -405,6 +410,20 @@ async function nearestExistingDirectory(start: string): Promise<string> {
 async function readDiskUsage(requestedPath: string): Promise<DiskUsagePayload> {
   assertNoNullByte(requestedPath)
   const resolved = path.resolve(requestedPath)
+  const mount = await checkMountAvailability(resolved)
+  if (!mount.mounted) {
+    return {
+      ok: true,
+      path: resolved,
+      totalBytes: 0,
+      freeBytes: 0,
+      availableBytes: 0,
+      usedPercent: 0,
+      mounted: false,
+      mountRoot: mount.mountRoot,
+      driveName: mount.driveName,
+    }
+  }
   const existing = await nearestExistingDirectory(resolved)
   const stats = await fs.statfs(existing)
   const blockSize = Number(stats.bsize) || 1
@@ -420,6 +439,9 @@ async function readDiskUsage(requestedPath: string): Promise<DiskUsagePayload> {
     freeBytes,
     availableBytes,
     usedPercent,
+    mounted: true,
+    mountRoot: mount.mountRoot,
+    driveName: mount.driveName,
   }
 }
 
@@ -563,6 +585,7 @@ async function createFolder(parentPath: string, name: string): Promise<{ ok: tru
   assertNoNullByte(parentPath)
   const folderName = assertFolderName(name)
   const parent = path.resolve(parentPath)
+  await assertDriveMounted(parent)
   const parentStat = await fs.stat(parent).catch((err: unknown) => {
     const code = (err as { code?: string }).code
     if (code === "ENOENT") {
@@ -1157,7 +1180,8 @@ export async function handleShoalApiRequest(
       const result = await handleMoveTorrent(body)
       sendJson(res, 200, result)
     } catch (err) {
-      sendJson(res, 500, {
+      const status = err instanceof DriveNotMountedError ? 400 : 500
+      sendJson(res, status, {
         ok: false,
         error: err instanceof Error ? err.message : String(err),
       })
@@ -1217,6 +1241,7 @@ export async function handleShoalApiRequest(
         message === "Folder already exists"
           ? 409
           : err instanceof SyntaxError ||
+              err instanceof DriveNotMountedError ||
               message === "Invalid path" ||
               message === "Parent folder does not exist" ||
               message.startsWith("Folder name")

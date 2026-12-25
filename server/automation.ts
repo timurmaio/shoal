@@ -6,6 +6,7 @@ import {
 } from "../src/features/torrents/utils/seed-limits.ts"
 import type { ListTorrentsResponse, TorrentListItem } from "../src/shared/types/rqbit.ts"
 import type { MoveEvent, SeedLimitAction, TagDefinition } from "../src/shared/types/shoal.ts"
+import { checkMountAvailability, type MountCheckResult } from "./drives.ts"
 
 export type AutomationActionKind =
   | "tag-match"
@@ -55,6 +56,7 @@ export interface AutomationDeps {
   readState: () => Promise<Record<string, unknown> | null>
   writeState: (state: Record<string, unknown>) => Promise<void>
   moveTorrent: (req: MoveTorrentRequest) => Promise<MoveTorrentResult>
+  checkMountAvailability?: (targetPath: string) => Promise<MountCheckResult>
   fetchFn?: typeof fetch
   pollIntervalMs?: number
   now?: () => number
@@ -185,6 +187,7 @@ function torrentDisplayName(torrent: TorrentListItem): string {
 export class ShoalAutomationEngine {
   private readonly deps: AutomationDeps
   private readonly fetchFn: typeof fetch
+  private readonly checkMountFn: (targetPath: string) => Promise<MountCheckResult>
   private readonly pollIntervalMs: number
   private readonly now: () => number
 
@@ -194,12 +197,14 @@ export class ShoalAutomationEngine {
   private lastTickAt: string | null = null
   private lastError: string | null = null
   private activeMoveHashes = new Set<string>()
+  private warnedUnmounted = new Set<string>()
   private recentActions: AutomationActionRecord[] = []
   private actionSeq = 0
 
   constructor(deps: AutomationDeps) {
     this.deps = deps
     this.fetchFn = deps.fetchFn ?? fetch
+    this.checkMountFn = deps.checkMountAvailability ?? checkMountAvailability
     this.pollIntervalMs =
       typeof deps.pollIntervalMs === "number" &&
       Number.isFinite(deps.pollIntervalMs) &&
@@ -406,6 +411,24 @@ export class ShoalAutomationEngine {
           continue
         }
         if (this.activeMoveHashes.has(hash)) continue
+
+        const mount = await this.checkMountFn(targetFolder)
+        if (!mount.mounted) {
+          const warnKey = `${hash}:${mount.mountRoot}`
+          if (!this.warnedUnmounted.has(warnKey)) {
+            this.warnedUnmounted.add(warnKey)
+            this.recordAction(
+              "error",
+              torrent,
+              `Drive "${mount.driveName}" is disconnected — skipped auto-move to ${targetFolder}`,
+              this.now()
+            )
+          }
+          continue
+        }
+        if (mount.mountRoot) {
+          this.warnedUnmounted.delete(`${hash}:${mount.mountRoot}`)
+        }
 
         this.activeMoveHashes.add(hash)
         try {

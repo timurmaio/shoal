@@ -43,6 +43,9 @@ export interface DiskUsageInfo {
   freeBytes: number
   availableBytes: number
   usedPercent: number
+  mounted?: boolean
+  mountRoot?: string | null
+  driveName?: string | null
 }
 
 export interface FolderPlace {

@@ -22,6 +22,7 @@ import { MoveTorrentDialog } from "./features/torrents/components/MoveTorrentDia
 import { TorrentRow } from "./features/torrents/components/TorrentRow"
 import { TorrentTable } from "./features/torrents/components/TorrentTable"
 import {
+  IconAlert,
   IconClose,
   IconDownload,
   IconFolderMove,
@@ -56,6 +57,11 @@ export function App() {
     const id = store.activeTagId()
     if (!id) return null
     return store.tags().find((t) => t.id === id) || null
+  })
+
+  const disconnectedDrive = createMemo(() => {
+    const d = store.diskUsage()
+    return d && d.mounted === false ? d : null
   })
 
   const visibleIds = createMemo(() => store.filteredTorrents().map((t) => t.id))
@@ -220,6 +226,35 @@ export function App() {
 
       <main class="flex flex-col min-w-0 min-h-0 h-full bg-background">
         <Topbar store={store} onSearchRef={(el) => (searchEl = el)} />
+
+        <Show when={disconnectedDrive()}>
+          {(drive) => (
+            <div
+              role="status"
+              class="flex items-center justify-between gap-3 px-5 py-2 border-b border-[color-mix(in_oklab,var(--shoal-paused)_35%,var(--ui-border))] bg-[color-mix(in_oklab,var(--shoal-paused)_10%,var(--ui-background))] text-xs shrink-0 max-[860px]:ps-[max(0.75rem,env(safe-area-inset-left))] max-[860px]:pe-[max(0.75rem,env(safe-area-inset-right))] [&_[data-slot=button]]:h-7 [&_[data-slot=button]]:px-2.5 [&_[data-slot=button]]:text-xs max-[860px]:[&_[data-slot=button]]:h-9"
+            >
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-paused shrink-0 inline-flex items-center">
+                  <IconAlert width={15} height={15} />
+                </span>
+                <span class="min-w-0 leading-[1.4]">
+                  External drive{" "}
+                  <strong class="font-semibold">
+                    "{drive().driveName || "External drive"}"
+                  </strong>{" "}
+                  is not connected (
+                  <span class="font-mono text-[0.6875rem]">
+                    {drive().mountRoot || drive().path}
+                  </span>
+                  ). Downloads and auto-move to this drive are paused until it's plugged back in.
+                </span>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <Button onClick={() => store.setSettingsOpen(true)}>Change Folder</Button>
+              </div>
+            </div>
+          )}
+        </Show>
 
         <Show when={store.connectionStatus() === "error"}>
           <div
@@ -477,9 +512,9 @@ export function App() {
       <ToastRegion toaster={store.toaster}>
         {() => (
           <Toast>
-            <ToastTitle />
+            <ToastTitle class="flex-1" />
             <ToastDescription />
-            <ToastAction data-variant="solid" />
+            <ToastAction data-variant="solid" class="text-xs font-medium" />
             <ToastClose aria-label="Dismiss notification">
               <IconClose width={13} height={13} />
             </ToastClose>
