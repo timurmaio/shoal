@@ -17,7 +17,7 @@ export interface TorrentDetails {
   id?: number
   name: string | null
   info_hash: string
-  files: TorrentFile[]
+  files?: TorrentFile[] | null
   total_pieces?: number
   output_folder: string
 }
@@ -52,7 +52,7 @@ export interface LiveTorrentStats {
   average_piece_download_time: {
     secs: number
     nanos: number
-  }
+  } | null
   download_speed: Speed
   upload_speed: Speed
   all_time_download_speed: Speed
@@ -183,11 +183,12 @@ export interface AddTorrentOptions {
 
 export interface DhtStats {
   id?: string
+  outstanding_requests?: number
   routing_table_size?: number
   routing_table_size_v4?: number
   routing_table_size_v6?: number
-  outstanding_requests?: number
   seen_peers?: number
+  is_persistent?: boolean
   [key: string]: unknown
 }
 

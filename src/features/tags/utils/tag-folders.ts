@@ -50,7 +50,7 @@ export function isAbsoluteFolder(folder: string): boolean {
 export function isInsideFolder(folder: string, root: string): boolean {
   const child = normalizeFolderPath(folder)
   const parent = normalizeFolderPath(root)
-  if (parent === "/") return false
+  if (!child || !parent || parent === "/") return false
   return child === parent || child.startsWith(`${parent}/`)
 }
 

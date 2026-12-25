@@ -101,7 +101,7 @@ export function parseOptionalLimit(raw: string): number | null {
 export function hoursInputToMinutes(raw: string): number | null {
   const hours = parseOptionalLimit(raw)
   if (hours == null) return null
-  return Math.round(hours * 60)
+  return Math.max(1, Math.round(hours * 60))
 }
 
 export function minutesToHoursInput(minutes: number | null | undefined): string {

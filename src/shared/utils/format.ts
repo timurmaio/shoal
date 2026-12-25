@@ -1,4 +1,5 @@
 import type { TorrentFile, TorrentListItem } from "../types/rqbit"
+import type { StatusFilter } from "../types/shoal"
 
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B"
@@ -47,8 +48,10 @@ export function formatRatio(uploaded: number, downloaded: number): string {
 }
 
 export function formatUptime(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`
-  const mins = Math.floor(seconds / 60)
+  if (!Number.isFinite(seconds) || seconds < 0) return "0s"
+  const whole = Math.floor(seconds)
+  if (whole < 60) return `${whole}s`
+  const mins = Math.floor(whole / 60)
   if (mins < 60) return `${mins}m`
   const hrs = Math.floor(mins / 60)
   if (hrs < 24) return `${hrs}h ${mins % 60}m`
@@ -74,6 +77,27 @@ export function getDerivedStatus(t: TorrentListItem): DerivedTorrentStatus {
   if (s.state === "paused") return s.finished ? "completed" : "paused"
   if (s.finished) return "seeding"
   return "downloading"
+}
+
+export function matchesStatusFilter(t: TorrentListItem, filter: StatusFilter): boolean {
+  if (filter === "all") return true
+  const s = getDerivedStatus(t)
+  switch (filter) {
+    case "downloading":
+      return s === "downloading" || s === "initializing"
+    case "seeding":
+      return s === "seeding"
+    case "completed":
+      return s === "completed" || s === "seeding"
+    case "paused":
+      return s === "paused" || s === "completed"
+    case "error":
+      return s === "error"
+    default: {
+      const _exhaustive: never = filter
+      return _exhaustive
+    }
+  }
 }
 
 export type ProgressTone = "downloading" | "seeding" | "paused" | "error" | "moving"
@@ -109,7 +133,8 @@ export function getStatusLabel(t: TorrentListItem): string {
   return "Downloading"
 }
 
-export function getNonPaddingFileIndices(files: TorrentFile[]): number[] {
+export function getNonPaddingFileIndices(files: TorrentFile[] | null | undefined): number[] {
+  if (!files || files.length === 0) return []
   const indices: number[] = []
   for (let i = 0; i < files.length; i++) {
     if (!files[i].attributes?.padding) indices.push(i)
@@ -145,7 +170,9 @@ export function buildMagnetLink(infoHash: string, name?: string | null): string 
 
 export function parseMagnetDisplayName(uri: string): string | null {
   try {
-    const query = uri.split("?")[1]
+    const qIdx = uri.indexOf("?")
+    if (qIdx === -1) return null
+    const query = uri.slice(qIdx + 1)
     if (!query) return null
     const params = new URLSearchParams(query)
     return params.get("dn")
@@ -159,7 +186,10 @@ export function isMediaFile(filename: string): boolean {
 }
 
 export function normalizeFolderPath(folder: string): string {
-  return folder.trim().replace(/\/+$/, "") || "/"
+  const trimmed = folder.trim()
+  if (!trimmed) return ""
+  const collapsed = trimmed.replace(/\/+/g, "/").replace(/\/+$/, "")
+  return collapsed || "/"
 }
 
 export function formatRelativeTime(ts: number): string {

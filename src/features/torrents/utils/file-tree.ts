@@ -16,7 +16,7 @@ export interface FileTreeNode {
 }
 
 export function buildFileTree(
-  files: TorrentFile[],
+  files: TorrentFile[] | null | undefined,
   fileProgress?: number[] | null
 ): FileTreeNode {
   interface DraftEntry {
@@ -28,13 +28,14 @@ export function buildFileTree(
   }
 
   const entries: DraftEntry[] = []
-  for (let idx = 0; idx < files.length; idx++) {
-    const f = files[idx]
+  const list = files ?? []
+  for (let idx = 0; idx < list.length; idx++) {
+    const f = list[idx]
     if (f.attributes?.padding) continue
+    const componentParts =
+      f.components && f.components.length > 0 ? f.components.filter(Boolean) : []
     const parts =
-      f.components && f.components.length > 0
-        ? f.components
-        : f.name.split(/[\\/]/).filter(Boolean)
+      componentParts.length > 0 ? componentParts : f.name.split(/[\\/]/).filter(Boolean)
     entries.push({
       id: idx,
       components: parts.length > 0 ? parts : [f.name],

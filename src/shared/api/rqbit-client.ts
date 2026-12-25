@@ -25,6 +25,32 @@ export interface CompanionHealth {
   defaultRqbitUrl?: string
   defaultDownloadDir?: string
   managedRqbit?: boolean
+  automationActive?: boolean
+}
+
+export type CompanionStateResult =
+  | { ok: true; state: ShoalPersistedState | null }
+  | { ok: false }
+
+const JSON_REQUEST_TIMEOUT_MS = 15_000
+const UPLOAD_REQUEST_TIMEOUT_MS = 60_000
+
+function timeoutSignal(ms = JSON_REQUEST_TIMEOUT_MS): AbortSignal | undefined {
+  return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+    ? AbortSignal.timeout(ms)
+    : undefined
+}
+
+function getProxyOrigin(): string {
+  if (
+    typeof window !== "undefined" &&
+    typeof window.location?.origin === "string" &&
+    window.location.origin &&
+    window.location.origin !== "null"
+  ) {
+    return window.location.origin
+  }
+  return ""
 }
 
 export interface MoveTorrentResult {
@@ -123,7 +149,8 @@ async function requestJson<T>(
   method: string,
   path: string,
   body?: BodyInit | object,
-  isJson = false
+  isJson = false,
+  timeoutMs = JSON_REQUEST_TIMEOUT_MS
 ): Promise<T> {
   const target = buildTarget(config, path)
   const headers: Record<string, string> = {
@@ -143,6 +170,7 @@ async function requestJson<T>(
     method,
     headers,
     body: payload,
+    signal: timeoutSignal(timeoutMs),
   })
 
   if (!res.ok) {
@@ -150,20 +178,32 @@ async function requestJson<T>(
     if (res.status === 401) {
       throw new Error("Unauthorized (401) — check HTTP Basic Auth credentials in Settings.")
     }
-    try {
-      const parsed = JSON.parse(text) as { human_readable?: string; error?: string }
-      throw new Error(parsed.human_readable || parsed.error || `HTTP ${res.status}`)
-    } catch (err) {
-      if (err instanceof Error && err.message && !err.message.includes("JSON")) {
-        throw err
+    let extractedError: string | null = null
+    if (text) {
+      try {
+        const parsed = JSON.parse(text) as {
+          human_readable?: string
+          error?: string
+          message?: string
+        }
+        if (parsed && typeof parsed === "object") {
+          extractedError =
+            parsed.human_readable || parsed.error || parsed.message || `HTTP ${res.status}`
+        }
+      } catch {
+        // Response body is not JSON; fall back to raw text or status below.
       }
-      throw new Error(text || `HTTP ${res.status} ${res.statusText}`)
     }
+    throw new Error(extractedError || text || `HTTP ${res.status} ${res.statusText}`)
   }
 
   const text = await res.text()
   if (!text) return undefined as T
-  return JSON.parse(text) as T
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    throw new Error(`Unexpected non-JSON response (HTTP ${res.status})`)
+  }
 }
 
 export function createLiveRqbitClient(getConfig: () => RqbitTransportConfig) {
@@ -197,6 +237,7 @@ export function createLiveRqbitClient(getConfig: () => RqbitTransportConfig) {
           Accept: "application/octet-stream",
           ...target.headers,
         },
+        signal: timeoutSignal(JSON_REQUEST_TIMEOUT_MS),
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       return new Uint8Array(await res.arrayBuffer())
@@ -207,6 +248,7 @@ export function createLiveRqbitClient(getConfig: () => RqbitTransportConfig) {
       const res = await fetch(target.url, {
         method: "GET",
         headers: target.headers,
+        signal: timeoutSignal(30_000),
       })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const disp = res.headers.get("content-disposition") || ""
@@ -243,7 +285,7 @@ export function createLiveRqbitClient(getConfig: () => RqbitTransportConfig) {
       params.set("overwrite", String(opts?.overwrite ?? true))
       if (opts?.list_only) params.set("list_only", "true")
       if (opts?.paused) params.set("paused", "true")
-      if (opts?.only_files && opts.only_files.length > 0) {
+      if (opts?.only_files != null) {
         params.set("only_files", opts.only_files.join(","))
       }
       if (opts?.only_files_regex) {
@@ -267,7 +309,14 @@ export function createLiveRqbitClient(getConfig: () => RqbitTransportConfig) {
       if (typeof data === "string") {
         params.set("is_url", "true")
       }
-      return requestJson(getConfig(), "POST", `/torrents?${params.toString()}`, data, false)
+      return requestJson(
+        getConfig(),
+        "POST",
+        `/torrents?${params.toString()}`,
+        data,
+        false,
+        UPLOAD_REQUEST_TIMEOUT_MS
+      )
     },
 
     updateOnlyFiles(id: number, files: number[]): Promise<void> {
@@ -302,6 +351,7 @@ export function createLiveRqbitClient(getConfig: () => RqbitTransportConfig) {
     ): () => void {
       const controller = new AbortController()
       let stopped = false
+      let reader: ReadableStreamDefaultReader<Uint8Array> | null = null
 
       const run = async () => {
         const target = buildTarget(getConfig(), "/stream_logs")
@@ -310,6 +360,7 @@ export function createLiveRqbitClient(getConfig: () => RqbitTransportConfig) {
             headers: target.headers,
             signal: controller.signal,
           })
+          if (stopped) return
           if (!res.ok) {
             onError(`Log stream error (HTTP ${res.status})`)
             return
@@ -319,35 +370,45 @@ export function createLiveRqbitClient(getConfig: () => RqbitTransportConfig) {
             return
           }
           onError(null)
-          const reader = res.body.getReader()
+          reader = res.body.getReader()
           const decoder = new TextDecoder()
           let leftover = ""
 
-          while (!stopped) {
-            const { done, value } = await reader.read()
-            if (done) break
-            leftover += decoder.decode(value, { stream: true })
-            let newlineIdx = leftover.indexOf("\n")
-            while (newlineIdx !== -1) {
-              const raw = leftover.slice(0, newlineIdx).trim()
-              leftover = leftover.slice(newlineIdx + 1)
-              if (raw) {
-                try {
-                  onLine(JSON.parse(raw) as JSONLogLine, raw)
-                } catch {
-                  onLine(
-                    {
-                      level: "INFO",
-                      timestamp: new Date().toISOString(),
-                      target: "rqbit",
-                      fields: { message: raw },
-                    },
-                    raw
-                  )
-                }
+          try {
+            while (!stopped) {
+              const { done, value } = await reader.read()
+              if (done) {
+                if (!stopped) onError("Log stream disconnected")
+                break
               }
-              newlineIdx = leftover.indexOf("\n")
+              if (stopped) break
+              leftover += decoder.decode(value, { stream: true })
+              let newlineIdx = leftover.indexOf("\n")
+              while (newlineIdx !== -1) {
+                if (stopped) break
+                const raw = leftover.slice(0, newlineIdx).trim()
+                leftover = leftover.slice(newlineIdx + 1)
+                if (raw) {
+                  try {
+                    onLine(JSON.parse(raw) as JSONLogLine, raw)
+                  } catch {
+                    onLine(
+                      {
+                        level: "INFO",
+                        timestamp: new Date().toISOString(),
+                        target: "rqbit",
+                        fields: { message: raw },
+                      },
+                      raw
+                    )
+                  }
+                }
+                newlineIdx = leftover.indexOf("\n")
+              }
             }
+          } finally {
+            reader.releaseLock()
+            reader = null
           }
         } catch (err) {
           if (!stopped) {
@@ -360,18 +421,25 @@ export function createLiveRqbitClient(getConfig: () => RqbitTransportConfig) {
       return () => {
         stopped = true
         controller.abort()
+        void reader?.cancel().catch(() => {})
       }
     },
 
     getStreamUrl(id: number, fileIdx: number, filename?: string): string {
       const cfg = getConfig()
-      const cleanBase = cfg.rqbitUrl.trim().replace(/\/+$/, "") || "http://127.0.0.1:3030"
       const encoded = filename ? `/${encodeURIComponent(filename)}` : ""
+      if (cfg.useProxy) {
+        return `${getProxyOrigin()}/api/rqbit/torrents/${id}/stream/${fileIdx}${encoded}`
+      }
+      const cleanBase = cfg.rqbitUrl.trim().replace(/\/+$/, "") || "http://127.0.0.1:3030"
       return `${cleanBase}/torrents/${id}/stream/${fileIdx}${encoded}`
     },
 
     getPlaylistUrl(id: number): string {
       const cfg = getConfig()
+      if (cfg.useProxy) {
+        return `${getProxyOrigin()}/api/rqbit/torrents/${id}/playlist`
+      }
       const cleanBase = cfg.rqbitUrl.trim().replace(/\/+$/, "") || "http://127.0.0.1:3030"
       return `${cleanBase}/torrents/${id}/playlist`
     },
@@ -380,21 +448,36 @@ export function createLiveRqbitClient(getConfig: () => RqbitTransportConfig) {
 
 export async function checkCompanionHealth(): Promise<CompanionHealth> {
   try {
-    const res = await fetch("/api/shoal/health")
+    const res = await fetch("/api/shoal/health", {
+      signal: timeoutSignal(JSON_REQUEST_TIMEOUT_MS),
+    })
     if (!res.ok) return { ok: false, canMoveFiles: false }
-    return (await res.json()) as CompanionHealth
+    const text = await res.text()
+    if (!text) return { ok: false, canMoveFiles: false }
+    const parsed = JSON.parse(text) as unknown
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { ok: false, canMoveFiles: false }
+    }
+    return parsed as CompanionHealth
   } catch {
     return { ok: false, canMoveFiles: false }
   }
 }
 
-export async function fetchCompanionState(): Promise<ShoalPersistedState | null> {
+export async function fetchCompanionState(): Promise<CompanionStateResult> {
   try {
-    const res = await fetch("/api/shoal/state")
-    if (!res.ok) return null
-    return (await res.json()) as ShoalPersistedState | null
+    const res = await fetch("/api/shoal/state", {
+      signal: timeoutSignal(JSON_REQUEST_TIMEOUT_MS),
+    })
+    if (!res.ok) return { ok: false }
+    const text = await res.text()
+    if (!text) return { ok: true, state: null }
+    const parsed = JSON.parse(text) as unknown
+    if (parsed === null) return { ok: true, state: null }
+    if (typeof parsed !== "object" || Array.isArray(parsed)) return { ok: false }
+    return { ok: true, state: parsed as ShoalPersistedState }
   } catch {
-    return null
+    return { ok: false }
   }
 }
 
@@ -404,6 +487,7 @@ export async function saveCompanionState(state: ShoalPersistedState): Promise<bo
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(state),
+      signal: timeoutSignal(JSON_REQUEST_TIMEOUT_MS),
     })
     return res.ok
   } catch {
@@ -424,30 +508,40 @@ export async function moveTorrentViaCompanion(params: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(params),
   })
-  const data = (await res.json()) as MoveTorrentResult & { error?: string }
-  if (!res.ok || !data.ok) {
-    throw new Error(data.error || `Move failed (HTTP ${res.status})`)
-  }
-  return data
+  return readShoalPayload<MoveTorrentResult>(res)
 }
 
 async function readShoalPayload<T>(res: Response): Promise<T> {
+  const text = await res.text()
   let data: (T & { ok?: boolean; error?: string }) | null = null
-  try {
-    data = (await res.json()) as T & { ok?: boolean; error?: string }
-  } catch {
-    data = null
+  if (text) {
+    try {
+      const parsed = JSON.parse(text) as unknown
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        data = parsed as T & { ok?: boolean; error?: string }
+      }
+    } catch {
+      data = null
+    }
   }
   if (!res.ok || data?.ok === false) {
     throw new Error(data?.error || `Request failed (HTTP ${res.status})`)
   }
-  if (!data) throw new Error(`Empty response (HTTP ${res.status})`)
+  if (!data) {
+    throw new Error(
+      text
+        ? `Unexpected non-JSON response (HTTP ${res.status})`
+        : `Empty response (HTTP ${res.status})`
+    )
+  }
   return data
 }
 
 export async function fetchDiskUsage(dirPath: string): Promise<DiskUsageInfo> {
   const params = new URLSearchParams({ path: dirPath })
-  const res = await fetch(`/api/shoal/disk?${params.toString()}`)
+  const res = await fetch(`/api/shoal/disk?${params.toString()}`, {
+    signal: timeoutSignal(JSON_REQUEST_TIMEOUT_MS),
+  })
   return readShoalPayload<DiskUsageInfo>(res)
 }
 
@@ -455,7 +549,9 @@ export async function listServerFolders(dirPath?: string): Promise<FolderListRes
   const params = new URLSearchParams()
   if (dirPath?.trim()) params.set("path", dirPath)
   const query = params.toString()
-  const res = await fetch(`/api/shoal/fs/list${query ? `?${query}` : ""}`)
+  const res = await fetch(`/api/shoal/fs/list${query ? `?${query}` : ""}`, {
+    signal: timeoutSignal(JSON_REQUEST_TIMEOUT_MS),
+  })
   return readShoalPayload<FolderListResponse>(res)
 }
 
@@ -467,6 +563,7 @@ export async function createServerFolder(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ parentPath, name }),
+    signal: timeoutSignal(JSON_REQUEST_TIMEOUT_MS),
   })
   const data = await readShoalPayload<{ ok: boolean; path: string }>(res)
   if (!data.path) throw new Error("Folder was created without a path")
@@ -474,18 +571,10 @@ export async function createServerFolder(
 }
 
 export async function fetchWatchStatus(): Promise<WatchStatusResponse> {
-  const res = await fetch("/api/shoal/watch")
-  if (!res.ok) {
-    let message = `Request failed (HTTP ${res.status})`
-    try {
-      const data = (await res.json()) as { error?: string }
-      if (data.error) message = data.error
-    } catch {
-      // The status text is enough when the body is not JSON.
-    }
-    throw new Error(message)
-  }
-  return (await res.json()) as WatchStatusResponse
+  const res = await fetch("/api/shoal/watch", {
+    signal: timeoutSignal(JSON_REQUEST_TIMEOUT_MS),
+  })
+  return readShoalPayload<WatchStatusResponse>(res)
 }
 
 export async function saveWatchConfig(config: WatchFolderConfig): Promise<WatchStatusResponse> {
@@ -493,6 +582,7 @@ export async function saveWatchConfig(config: WatchFolderConfig): Promise<WatchS
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(config),
+    signal: timeoutSignal(JSON_REQUEST_TIMEOUT_MS),
   })
   const data = await readShoalPayload<WatchStatusResponse & { ok: boolean }>(res)
   return { config: data.config, recentImports: data.recentImports }
@@ -503,6 +593,9 @@ export async function triggerWatchScan(): Promise<{
   importedCount: number
   recentImports: WatchImportRecord[]
 }> {
-  const res = await fetch("/api/shoal/watch/scan", { method: "POST" })
+  const res = await fetch("/api/shoal/watch/scan", {
+    method: "POST",
+    signal: timeoutSignal(JSON_REQUEST_TIMEOUT_MS),
+  })
   return readShoalPayload(res)
 }

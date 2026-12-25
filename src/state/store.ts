@@ -40,6 +40,7 @@ import type {
   ColorSchemePreference,
   MoveEvent,
   SeedLimitAction,
+  SettingsTab,
   ShoalPersistedState,
   SortDir,
   SortKey,
@@ -48,7 +49,11 @@ import type {
   TagDefinition,
   ViewMode,
 } from "../shared/types/shoal"
-import { getDerivedStatus, getProgressPercent, normalizeFolderPath } from "../shared/utils/format"
+import {
+  getProgressPercent,
+  matchesStatusFilter,
+  normalizeFolderPath,
+} from "../shared/utils/format"
 
 const SETTINGS_STORAGE_KEY = "shoal:settings:v1"
 const STATE_STORAGE_KEY = "shoal:state:v1"
@@ -81,13 +86,162 @@ const DEFAULT_SETTINGS: AppSettings = {
   globalSeedLimitAction: "pause",
 }
 
+const MIN_POLL_INTERVAL_MS = 500
+const MAX_POLL_INTERVAL_MS = 60_000
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+}
+
+function clampPollInterval(ms: number): number {
+  return Math.min(MAX_POLL_INTERVAL_MS, Math.max(MIN_POLL_INTERVAL_MS, Math.round(ms)))
+}
+
+function parsePositiveLimit(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null
+  return value
+}
+
+function parseSeedLimitAction(value: unknown): SeedLimitAction | undefined {
+  if (value === "pause" || value === "forget") return value
+  return undefined
+}
+
+function parseTagDefinitions(raw: unknown): TagDefinition[] {
+  if (!Array.isArray(raw)) return []
+  const out: TagDefinition[] = []
+  const seenIds = new Set<string>()
+  for (const item of raw) {
+    if (!isPlainObject(item)) continue
+    if (typeof item.id !== "string" || !item.id.trim()) continue
+    if (seenIds.has(item.id)) continue
+    if (typeof item.name !== "string") continue
+    seenIds.add(item.id)
+    const maxRatio = parsePositiveLimit(item.maxRatio)
+    const maxSeedMinutes = parsePositiveLimit(item.maxSeedMinutes)
+    const seedLimitAction = parseSeedLimitAction(item.seedLimitAction)
+    out.push({
+      id: item.id,
+      name: item.name,
+      color: typeof item.color === "string" && item.color.trim() ? item.color : "#475569",
+      targetFolder: typeof item.targetFolder === "string" ? item.targetFolder : "",
+      autoMoveOnComplete: item.autoMoveOnComplete === true,
+      matchPattern: typeof item.matchPattern === "string" ? item.matchPattern : "",
+      ...(maxRatio !== null ? { maxRatio } : item.maxRatio === null ? { maxRatio: null } : {}),
+      ...(maxSeedMinutes !== null
+        ? { maxSeedMinutes }
+        : item.maxSeedMinutes === null
+          ? { maxSeedMinutes: null }
+          : {}),
+      ...(seedLimitAction ? { seedLimitAction } : {}),
+    })
+  }
+  return out
+}
+
+function parseMoveHistory(raw: unknown): MoveEvent[] {
+  if (!Array.isArray(raw)) return []
+  const out: MoveEvent[] = []
+  for (const item of raw) {
+    if (!isPlainObject(item)) continue
+    if (
+      typeof item.id !== "string" ||
+      !item.id ||
+      typeof item.infoHash !== "string" ||
+      typeof item.torrentName !== "string" ||
+      typeof item.fromFolder !== "string" ||
+      typeof item.toFolder !== "string" ||
+      (item.reason !== "auto-tag" && item.reason !== "manual") ||
+      (item.status !== "moved" && item.status !== "error") ||
+      typeof item.timestamp !== "number" ||
+      !Number.isFinite(item.timestamp)
+    ) {
+      continue
+    }
+    out.push({
+      id: item.id,
+      infoHash: item.infoHash,
+      torrentName: item.torrentName,
+      fromFolder: item.fromFolder,
+      toFolder: item.toFolder,
+      reason: item.reason,
+      ...(typeof item.tagName === "string" ? { tagName: item.tagName } : {}),
+      status: item.status,
+      ...(typeof item.message === "string" ? { message: item.message } : {}),
+      timestamp: item.timestamp,
+    })
+  }
+  return out.slice(0, 50)
+}
+
+function recordOfStringArrays(value: unknown): Record<string, string[]> {
+  if (!isPlainObject(value)) return {}
+  const out: Record<string, string[]> = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (!key || !Array.isArray(item)) continue
+    const ids = item.filter((id): id is string => typeof id === "string" && id.length > 0)
+    if (ids.length > 0) out[key] = Array.from(new Set(ids))
+  }
+  return out
+}
+
+function recordOfStrings(value: unknown): Record<string, string> {
+  if (!isPlainObject(value)) return {}
+  const out: Record<string, string> = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (key && typeof item === "string" && item.length > 0) out[key] = item
+  }
+  return out
+}
+
 function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY)
     if (!raw) return { ...DEFAULT_SETTINGS }
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    const { mode: _ignoredMode, ...rest } = parsed
-    return { ...DEFAULT_SETTINGS, ...(rest as Partial<AppSettings>) }
+    const parsed = JSON.parse(raw) as unknown
+    if (!isPlainObject(parsed)) return { ...DEFAULT_SETTINGS }
+    const colorScheme: ColorSchemePreference =
+      parsed.colorScheme === "light" ||
+      parsed.colorScheme === "dark" ||
+      parsed.colorScheme === "system"
+        ? parsed.colorScheme
+        : DEFAULT_SETTINGS.colorScheme
+    const viewMode: ViewMode =
+      parsed.viewMode === "cards" || parsed.viewMode === "table"
+        ? parsed.viewMode
+        : DEFAULT_SETTINGS.viewMode
+    const pollIntervalMs =
+      typeof parsed.pollIntervalMs === "number" && Number.isFinite(parsed.pollIntervalMs)
+        ? clampPollInterval(parsed.pollIntervalMs)
+        : DEFAULT_SETTINGS.pollIntervalMs
+    return {
+      rqbitUrl:
+        typeof parsed.rqbitUrl === "string" && parsed.rqbitUrl.trim()
+          ? parsed.rqbitUrl.trim()
+          : DEFAULT_SETTINGS.rqbitUrl,
+      authUsername:
+        typeof parsed.authUsername === "string"
+          ? parsed.authUsername
+          : DEFAULT_SETTINGS.authUsername,
+      authPassword:
+        typeof parsed.authPassword === "string"
+          ? parsed.authPassword
+          : DEFAULT_SETTINGS.authPassword,
+      useProxy:
+        typeof parsed.useProxy === "boolean" ? parsed.useProxy : DEFAULT_SETTINGS.useProxy,
+      pollIntervalMs,
+      defaultDownloadFolder:
+        typeof parsed.defaultDownloadFolder === "string" && parsed.defaultDownloadFolder.trim()
+          ? parsed.defaultDownloadFolder
+          : DEFAULT_SETTINGS.defaultDownloadFolder,
+      colorScheme,
+      viewMode,
+      globalMaxRatio: parsePositiveLimit(parsed.globalMaxRatio),
+      globalMaxSeedMinutes: parsePositiveLimit(parsed.globalMaxSeedMinutes),
+      globalSeedLimitAction:
+        parseSeedLimitAction(parsed.globalSeedLimitAction) ??
+        DEFAULT_SETTINGS.globalSeedLimitAction,
+    }
   } catch {
     return { ...DEFAULT_SETTINGS }
   }
@@ -108,12 +262,14 @@ function loadLocalState(): ShoalPersistedState {
   try {
     const raw = localStorage.getItem(STATE_STORAGE_KEY)
     if (!raw) return emptyPersistedState()
-    const parsed = JSON.parse(raw) as Partial<ShoalPersistedState>
+    const parsed = JSON.parse(raw) as unknown
+    if (!isPlainObject(parsed)) return emptyPersistedState()
     return {
-      tags: Array.isArray(parsed.tags) && parsed.tags.length > 0 ? parsed.tags : STARTER_TAGS,
-      torrentTags: parsed.torrentTags ?? {},
-      moveHistory: Array.isArray(parsed.moveHistory) ? parsed.moveHistory : [],
-      movedHashes: parsed.movedHashes ?? {},
+      // Distinguish intentionally empty [] from uninitialized/missing tags.
+      tags: Array.isArray(parsed.tags) ? parseTagDefinitions(parsed.tags) : STARTER_TAGS,
+      torrentTags: recordOfStringArrays(parsed.torrentTags),
+      moveHistory: parseMoveHistory(parsed.moveHistory),
+      movedHashes: recordOfStrings(parsed.movedHashes),
       completedAt: recordOfNumbers(parsed.completedAt),
       seedLimitEnforced: recordOfFlags(parsed.seedLimitEnforced),
     }
@@ -174,6 +330,7 @@ export function createShoalStore() {
   const [rqbitVersion, setRqbitVersion] = createSignal<string | null>(null)
   const [companionAvailable, setCompanionAvailable] = createSignal(false)
   const [managedEngine, setManagedEngine] = createSignal(false)
+  const [serverAutomationActive, setServerAutomationActive] = createSignal(false)
   const [connectionStatus, setConnectionStatus] = createSignal<
     "connecting" | "connected" | "error"
   >("connecting")
@@ -207,6 +364,12 @@ export function createShoalStore() {
   const [tagManagerOpen, setTagManagerOpen] = createSignal(false)
   const [editingTagId, setEditingTagId] = createSignal<string | null>(null)
   const [settingsOpen, setSettingsOpen] = createSignal(false)
+  const [settingsInitialTab, setSettingsInitialTab] = createSignal<SettingsTab | null>(null)
+
+  function openSettings(tab?: SettingsTab) {
+    setSettingsInitialTab(tab ?? null)
+    setSettingsOpen(true)
+  }
 
   const inFlightAutoMoves = new Set<string>()
   const inFlightSeedLimits = new Set<string>()
@@ -214,8 +377,18 @@ export function createShoalStore() {
   // target changes or the page reloads, so it can't fill the screen with toasts.
   const failedAutoMoves = new Set<string>()
   const failedSeedLimits = new Set<string>()
-  let booted = false
   let serverSynced = false
+  let localStateMutationGen = 0
+  let persistQueued = false
+  let persistInFlight = false
+  let persistDirty = false
+  let lastPersistFailed = false
+  let refreshGen = 0
+  let activeRefresh: Promise<void> | null = null
+  let pendingForcedRefresh = false
+  let inspectorGen = 0
+  let lastPolledUrl: string | null = null
+  let initialSyncPromise: Promise<void> | null = null
 
   const liveClient = createLiveRqbitClient(() => ({
     rqbitUrl: settings().rqbitUrl,
@@ -248,7 +421,13 @@ export function createShoalStore() {
   }
 
   function updateSettings(patch: Partial<AppSettings>) {
-    persistSettings({ ...settings(), ...patch })
+    const normalizedPatch: Partial<AppSettings> = { ...patch }
+    if (typeof normalizedPatch.pollIntervalMs === "number") {
+      normalizedPatch.pollIntervalMs = Number.isFinite(normalizedPatch.pollIntervalMs)
+        ? clampPollInterval(normalizedPatch.pollIntervalMs)
+        : DEFAULT_SETTINGS.pollIntervalMs
+    }
+    persistSettings({ ...settings(), ...normalizedPatch })
     if (
       "globalMaxRatio" in patch ||
       "globalMaxSeedMinutes" in patch ||
@@ -275,12 +454,21 @@ export function createShoalStore() {
 
     if (managedEngine()) {
       const engine = await fetchEngineStatus()
-      const engineFolder = engine?.config.downloadDir
-      if (engineFolder && normalizeFolderPath(engineFolder) !== next) {
+      if (!engine) {
+        throw new Error("Could not reach the Shoal engine to update the download folder.")
+      }
+      const engineFolder = engine.config.downloadDir
+      if (normalizeFolderPath(engineFolder) !== next) {
         const result = await updateEngineConfig({ downloadDir: next })
-        if (result.state === "error") {
-          await updateEngineConfig({ downloadDir: engineFolder })
-          throw new Error(result.lastError || `rqbit could not start with ${next}`)
+        if (result.state !== "running") {
+          try {
+            await updateEngineConfig({ downloadDir: engineFolder })
+          } catch {
+            // Best-effort rollback; surface the primary failure below.
+          }
+          throw new Error(
+            result.lastError || `rqbit could not start with ${next} (state: ${result.state})`
+          )
         }
         restarted = true
       }
@@ -300,13 +488,12 @@ export function createShoalStore() {
     updateSettings({ viewMode })
   }
 
-  let persistQueued = false
-
   /**
    * Saves on the next microtask. Solid batches signal writes, so reading them in
    * the same tick as the change would save the previous state.
    */
   function persistShoalState() {
+    localStateMutationGen++
     if (persistQueued) return
     persistQueued = true
     queueMicrotask(() => {
@@ -316,9 +503,9 @@ export function createShoalStore() {
     })
   }
 
-  function writeShoalState() {
+  function buildPersistedStatePayload(): ShoalPersistedState {
     const s = settings()
-    const payload: ShoalPersistedState = {
+    return {
       tags: tags(),
       torrentTags: torrentTags(),
       moveHistory: moveHistory().slice(0, 50),
@@ -331,60 +518,106 @@ export function createShoalStore() {
         globalSeedLimitAction: s.globalSeedLimitAction,
       },
     }
+  }
+
+  function writeLocalStateSnapshot(payload: ShoalPersistedState) {
     try {
       localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(payload))
     } catch {
       // Ignore storage quota errors
     }
-    if (companionAvailable() && serverSynced) {
-      void saveCompanionState(payload)
+  }
+
+  function writeShoalState() {
+    const payload = buildPersistedStatePayload()
+    writeLocalStateSnapshot(payload)
+    if (!companionAvailable() || !serverSynced) return
+
+    if (persistInFlight) {
+      persistDirty = true
+      return
+    }
+    persistInFlight = true
+    void saveCompanionState(payload)
+      .then((ok) => {
+        if (ok) {
+          lastPersistFailed = false
+        } else {
+          lastPersistFailed = true
+          toaster("Could not save changes to server", {
+            type: "error",
+            description: "Changes are saved locally, but failed to sync to the Shoal server.",
+          })
+        }
+      })
+      .finally(() => {
+        persistInFlight = false
+        if (persistDirty) {
+          persistDirty = false
+          writeShoalState()
+        }
+      })
+  }
+
+  function applyRemoteSeedSettings(remoteSettings: ShoalPersistedState["settings"]) {
+    if (!isPlainObject(remoteSettings)) return
+    const current = settings()
+    const patch: Partial<AppSettings> = {}
+    if ("globalMaxRatio" in remoteSettings) {
+      const nextRatio = parsePositiveLimit(remoteSettings.globalMaxRatio)
+      if (nextRatio !== current.globalMaxRatio) patch.globalMaxRatio = nextRatio
+    }
+    if ("globalMaxSeedMinutes" in remoteSettings) {
+      const nextMins = parsePositiveLimit(remoteSettings.globalMaxSeedMinutes)
+      if (nextMins !== current.globalMaxSeedMinutes) patch.globalMaxSeedMinutes = nextMins
+    }
+    const nextAction = parseSeedLimitAction(remoteSettings.globalSeedLimitAction)
+    if (nextAction && nextAction !== current.globalSeedLimitAction) {
+      patch.globalSeedLimitAction = nextAction
+    }
+    if (Object.keys(patch).length > 0) {
+      persistSettings({ ...current, ...patch })
     }
   }
 
   function mergeRemoteState(remote: ShoalPersistedState, initial: boolean) {
     if (initial) {
-      if (remote.tags?.length) setTags(remote.tags)
-      if (remote.torrentTags) setTorrentTags(remote.torrentTags)
-      if (remote.moveHistory) setMoveHistory(remote.moveHistory)
-      if (remote.movedHashes) setMovedHashes(remote.movedHashes)
+      if (Array.isArray(remote.tags)) setTags(parseTagDefinitions(remote.tags))
+      if (isPlainObject(remote.torrentTags)) {
+        setTorrentTags(recordOfStringArrays(remote.torrentTags))
+      }
+      if (Array.isArray(remote.moveHistory)) setMoveHistory(parseMoveHistory(remote.moveHistory))
+      if (isPlainObject(remote.movedHashes)) setMovedHashes(recordOfStrings(remote.movedHashes))
       if (remote.completedAt) setCompletedAt(recordOfNumbers(remote.completedAt))
       if (remote.seedLimitEnforced) {
         setSeedLimitEnforced(recordOfFlags(remote.seedLimitEnforced))
       }
+      applyRemoteSeedSettings(remote.settings)
+      flush()
+      writeLocalStateSnapshot(buildPersistedStatePayload())
       return
     }
 
-    if (remote.torrentTags && typeof remote.torrentTags === "object") {
-      const localTags = torrentTags()
-      let changed = false
-      const next = { ...localTags }
-      for (const [hash, ids] of Object.entries(remote.torrentTags)) {
-        if (!Array.isArray(ids) || ids.length === 0) continue
-        if (!localTags[hash] || localTags[hash].length === 0) {
-          next[hash] = ids
-          changed = true
-        }
-      }
-      if (changed) setTorrentTags(next)
+    // Periodic refresh runs only when no local edit is queued/in-flight and the last
+    // persist succeeded, so remote reflects the authoritative server state without
+    // resurrecting locally deleted tags or assignments.
+    if (Array.isArray(remote.tags)) {
+      setTags(parseTagDefinitions(remote.tags))
     }
 
-    if (remote.movedHashes && typeof remote.movedHashes === "object") {
-      const localMoved = movedHashes()
-      let changed = false
-      const next = { ...localMoved }
-      for (const [hash, folder] of Object.entries(remote.movedHashes)) {
-        if (typeof folder === "string" && folder && localMoved[hash] !== folder) {
-          next[hash] = folder
-          changed = true
-        }
-      }
-      if (changed) setMovedHashes(next)
+    if (isPlainObject(remote.torrentTags)) {
+      setTorrentTags(recordOfStringArrays(remote.torrentTags))
     }
 
-    if (Array.isArray(remote.moveHistory) && remote.moveHistory.length > 0) {
+    if (isPlainObject(remote.movedHashes)) {
+      setMovedHashes(recordOfStrings(remote.movedHashes))
+    }
+
+    if (Array.isArray(remote.moveHistory)) {
+      const parsedRemote = parseMoveHistory(remote.moveHistory)
       const localHistory = moveHistory()
       const seen = new Set(localHistory.map((item) => item.id))
-      const incoming = remote.moveHistory.filter((item) => item && !seen.has(item.id))
+      const incoming = parsedRemote.filter((item) => !seen.has(item.id))
       if (incoming.length > 0) {
         const merged = [...incoming, ...localHistory]
           .sort((a, b) => b.timestamp - a.timestamp)
@@ -394,32 +627,16 @@ export function createShoalStore() {
     }
 
     if (remote.completedAt) {
-      const remoteCompleted = recordOfNumbers(remote.completedAt)
-      const localCompleted = completedAt()
-      let changed = false
-      const next = { ...localCompleted }
-      for (const [hash, ts] of Object.entries(remoteCompleted)) {
-        if (next[hash] == null || ts < next[hash]) {
-          next[hash] = ts
-          changed = true
-        }
-      }
-      if (changed) setCompletedAt(next)
+      setCompletedAt(recordOfNumbers(remote.completedAt))
     }
 
     if (remote.seedLimitEnforced) {
-      const remoteEnforced = recordOfFlags(remote.seedLimitEnforced)
-      const localEnforced = seedLimitEnforced()
-      let changed = false
-      const next = { ...localEnforced }
-      for (const [hash, flag] of Object.entries(remoteEnforced)) {
-        if (flag && !next[hash]) {
-          next[hash] = true
-          changed = true
-        }
-      }
-      if (changed) setSeedLimitEnforced(next)
+      setSeedLimitEnforced(recordOfFlags(remote.seedLimitEnforced))
     }
+
+    applyRemoteSeedSettings(remote.settings)
+    flush()
+    writeLocalStateSnapshot(buildPersistedStatePayload())
   }
 
   function getTagsForTorrent(infoHash: string): TagDefinition[] {
@@ -469,12 +686,17 @@ export function createShoalStore() {
 
   function toggleTagForTorrent(infoHash: string, tagId: string) {
     const current = torrentTags()[infoHash] || []
-    const next = current.includes(tagId)
-      ? current.filter((id) => id !== tagId)
-      : [...current, tagId]
-    setTorrentTags({ ...torrentTags(), [infoHash]: next })
+    const adding = !current.includes(tagId)
+    const next = adding ? [...current, tagId] : current.filter((id) => id !== tagId)
+    const updatedMap = { ...torrentTags() }
+    if (next.length > 0) {
+      updatedMap[infoHash] = next
+    } else {
+      delete updatedMap[infoHash]
+    }
+    setTorrentTags(updatedMap)
     persistShoalState()
-    if (!current.includes(tagId)) {
+    if (adding) {
       const target = torrents().find((t) => t.info_hash === infoHash)
       if (target && target.stats?.finished) {
         void evaluateAutoMoveForTorrent(target)
@@ -489,7 +711,7 @@ export function createShoalStore() {
     } else {
       const created: TagDefinition = {
         ...tag,
-        id: `tag-${Date.now().toString(36)}`,
+        id: `tag-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
       }
       setTags([...tags(), created])
       toaster("Tag created", { description: `${created.name} → ${created.targetFolder}` })
@@ -499,10 +721,18 @@ export function createShoalStore() {
 
   function restoreDeletedTag(snapshot: DeletedTagSnapshot) {
     if (tags().some((t) => t.id === snapshot.tag.id)) return
-    const restored = applyTagRestore(tags(), torrentTags(), snapshot)
+    const liveHashes =
+      connectionStatus() === "connected" ? new Set(torrents().map((t) => t.info_hash)) : null
+    const filteredHashes = snapshot.assignedHashes.filter(
+      (hash) => Boolean(hash) && (!liveHashes || liveHashes.has(hash))
+    )
+    const restored = applyTagRestore(tags(), torrentTags(), {
+      ...snapshot,
+      assignedHashes: filteredHashes,
+    })
     setTags(restored.tags)
     setTorrentTags(restored.torrentTags)
-    if (snapshot.wasActiveFilter) {
+    if (snapshot.wasActiveFilter && activeTagId() === null) {
       setActiveTagId(snapshot.tag.id)
     }
     persistShoalState()
@@ -522,9 +752,15 @@ export function createShoalStore() {
     }
     setTorrentTags(nextMap)
     if (activeTagId() === tagId) setActiveTagId(null)
+    if (editingTagId() === tagId) setEditingTagId(null)
     persistShoalState()
 
-    const count = snapshot.assignedHashes.length
+    const liveHashes =
+      connectionStatus() === "connected" ? new Set(torrents().map((t) => t.info_hash)) : null
+    const cleanAssigned = snapshot.assignedHashes.filter(
+      (hash) => Boolean(hash) && (!liveHashes || liveHashes.has(hash))
+    )
+    const count = cleanAssigned.length
     const description =
       count > 0
         ? `Removed "${snapshot.tag.name}" from ${count} ${count === 1 ? "torrent" : "torrents"}`
@@ -534,7 +770,7 @@ export function createShoalStore() {
       duration: 8000,
       action: {
         label: "Undo",
-        onAction: () => restoreDeletedTag(snapshot),
+        onAction: () => restoreDeletedTag({ ...snapshot, assignedHashes: cleanAssigned }),
       },
     })
   }
@@ -617,12 +853,12 @@ export function createShoalStore() {
   }
 
   async function evaluateAutoMoveForTorrent(t: TorrentListItem) {
-    if (!t.stats?.finished || !serverSynced) return
+    if (serverAutomationActive() || !t.stats?.finished || !serverSynced) return
     const autoTag = getAutoMoveTag(t)
     if (!autoTag) return
     const targetFolder = normalizeFolderPath(autoTag.targetFolder)
     const currentFolder = normalizeFolderPath(t.output_folder)
-    if (targetFolder === currentFolder) return
+    if (!targetFolder || targetFolder === currentFolder) return
     const key = `${t.info_hash}:${targetFolder}`
     if (movedHashes()[t.info_hash] === targetFolder || inFlightAutoMoves.has(key)) return
     if (failedAutoMoves.has(key)) return
@@ -643,12 +879,14 @@ export function createShoalStore() {
   }
 
   async function refreshInspector(id: number) {
+    const gen = ++inspectorGen
     try {
       const [details, haves, peers] = await Promise.all([
         liveClient.getTorrentDetails(id),
         liveClient.getTorrentHaves(id).catch(() => null),
         liveClient.getPeerStats(id).catch(() => null),
       ])
+      if (gen !== inspectorGen || inspectedId() !== id) return
       setInspectedDetails(details)
       setInspectedHaves(haves)
       setInspectedPeers(peers)
@@ -657,12 +895,15 @@ export function createShoalStore() {
     }
   }
 
-  async function refreshNow() {
+  async function runRefreshPass() {
+    const gen = refreshGen
     try {
       const [list, stats] = await Promise.all([
         liveClient.listTorrents(true),
         liveClient.getSessionStats().catch(() => null),
       ])
+      if (gen !== refreshGen) return
+
       setTorrents(list.torrents)
       if (stats) {
         setSessionStats(stats)
@@ -674,17 +915,24 @@ export function createShoalStore() {
           },
         ])
       }
+      const wasConnected = connectionStatus() === "connected"
       setConnectionStatus("connected")
       setConnectionError(null)
 
       if (!rqbitVersion()) {
         void liveClient
           .getVersion()
-          .then(setRqbitVersion)
+          .then((ver) => {
+            if (gen === refreshGen) setRqbitVersion(ver)
+          })
           .catch(() => {})
+      }
+      if (!wasConnected || !rqbitVersion()) {
         void liveClient
           .getLimits()
-          .then(setLimits)
+          .then((nextLimits) => {
+            if (gen === refreshGen) setLimits(nextLimits)
+          })
           .catch(() => {})
       }
 
@@ -693,93 +941,159 @@ export function createShoalStore() {
         void refreshInspector(currentInspected)
       }
 
-      for (const t of list.torrents) {
-        if (t.stats?.finished) {
-          void evaluateAutoMoveForTorrent(t)
+      if (!serverAutomationActive()) {
+        for (const t of list.torrents) {
+          if (t.stats?.finished) {
+            void evaluateAutoMoveForTorrent(t)
+          }
         }
+        observeSeedLimits(list.torrents)
       }
-      observeSeedLimits(list.torrents)
     } catch (err) {
+      if (gen !== refreshGen) return
       const msg = err instanceof Error ? err.message : String(err)
       setConnectionStatus("error")
       setConnectionError(msg || `rqbit unreachable at ${settings().rqbitUrl}`)
     }
   }
 
-  async function syncWithServer(isCancelled: () => boolean) {
+  async function refreshNow(opts?: { background?: boolean }) {
+    if (activeRefresh) {
+      if (opts?.background) return
+      pendingForcedRefresh = true
+      await activeRefresh
+      if (pendingForcedRefresh) {
+        pendingForcedRefresh = false
+        return refreshNow()
+      }
+      return
+    }
+    const p = runRefreshPass().finally(() => {
+      activeRefresh = null
+    })
+    activeRefresh = p
+    await p
+    if (pendingForcedRefresh) {
+      pendingForcedRefresh = false
+      await refreshNow()
+    }
+  }
+
+  async function syncWithServer(isDisposed: () => boolean) {
     const health = await checkCompanionHealth()
-    if (!isCancelled()) {
-      setCompanionAvailable(health.ok && health.canMoveFiles)
-      setManagedEngine(Boolean(health.ok && health.managedRqbit))
-      if (health.ok) {
-        if (health.managedRqbit && health.defaultRqbitUrl) {
-          const current = settings()
-          const isDefaultLocal =
-            !current.rqbitUrl ||
-            current.rqbitUrl === "http://127.0.0.1:3030" ||
-            current.rqbitUrl === "http://localhost:3030"
-          const patch: Partial<AppSettings> = {}
-          if (isDefaultLocal && current.rqbitUrl !== health.defaultRqbitUrl) {
-            patch.rqbitUrl = health.defaultRqbitUrl
-          }
-          // The engine owns the download folder, so a change made on one
-          // device reaches every other browser.
-          if (
-            health.defaultDownloadDir &&
-            current.defaultDownloadFolder !== health.defaultDownloadDir
-          ) {
-            patch.defaultDownloadFolder = health.defaultDownloadDir
-          }
-          if (!current.useProxy) patch.useProxy = true
-          if (Object.keys(patch).length > 0) {
-            updateSettings(patch)
-          }
-        }
-        const remote = await fetchCompanionState()
-        if (remote && !isCancelled()) {
-          mergeRemoteState(remote, true)
-        }
-        if (!isCancelled()) serverSynced = true
-        if (health.managedRqbit && health.defaultDownloadDir && !isCancelled()) {
-          flush()
-          const adopted = adoptStarterTags(tags(), health.defaultDownloadDir)
-          if (adopted !== tags()) {
-            setTags(adopted)
-            persistShoalState()
-          }
-        }
+    if (isDisposed()) return
+    setCompanionAvailable(health.ok && health.canMoveFiles)
+    setManagedEngine(Boolean(health.ok && health.managedRqbit))
+    setServerAutomationActive(Boolean(health.ok && health.automationActive))
+    if (!health.ok) return
+
+    if (health.managedRqbit && health.defaultRqbitUrl) {
+      const current = settings()
+      const isDefaultLocal =
+        !current.rqbitUrl ||
+        current.rqbitUrl === "http://127.0.0.1:3030" ||
+        current.rqbitUrl === "http://localhost:3030"
+      const patch: Partial<AppSettings> = {}
+      if (isDefaultLocal && current.rqbitUrl !== health.defaultRqbitUrl) {
+        patch.rqbitUrl = health.defaultRqbitUrl
+      }
+      // The engine owns the download folder, so a change made on one
+      // device reaches every other browser.
+      if (
+        health.defaultDownloadDir &&
+        current.defaultDownloadFolder !== health.defaultDownloadDir
+      ) {
+        patch.defaultDownloadFolder = health.defaultDownloadDir
+      }
+      if (!current.useProxy) patch.useProxy = true
+      if (Object.keys(patch).length > 0) {
+        updateSettings(patch)
+      }
+    }
+
+    const stateRes = await fetchCompanionState()
+    if (isDisposed() || !stateRes.ok) {
+      // Never set serverSynced=true after a failed GET /api/shoal/state so we
+      // cannot overwrite .shoal-state.json on the server with stale local state.
+      return
+    }
+
+    if (stateRes.state) {
+      mergeRemoteState(stateRes.state, true)
+    }
+    serverSynced = true
+
+    if (health.managedRqbit && health.defaultDownloadDir && !isDisposed()) {
+      flush()
+      const adopted = adoptStarterTags(tags(), health.defaultDownloadDir)
+      if (adopted !== tags()) {
+        setTags(adopted)
+        persistShoalState()
       }
     }
   }
+
+  // One-time companion boot sync, decoupled from rqbitUrl/pollIntervalMs changes
+  // so applying server-provided rqbitUrl never cancels syncWithServer mid-flight.
+  createEffect(
+    () => true,
+    () => {
+      let disposed = false
+      initialSyncPromise = syncWithServer(() => disposed)
+      return () => {
+        disposed = true
+      }
+    }
+  )
 
   createEffect(
     () => ({
       intervalMs: settings().pollIntervalMs,
       url: settings().rqbitUrl,
     }),
-    ({ intervalMs }) => {
+    ({ intervalMs, url }) => {
       let cancelled = false
+      if (lastPolledUrl !== null && lastPolledUrl !== url) {
+        refreshGen++
+        setRqbitVersion(null)
+      }
+      lastPolledUrl = url
 
       const init = async () => {
-        if (!booted) {
-          await syncWithServer(() => cancelled)
+        if (initialSyncPromise) {
+          await initialSyncPromise
         }
         if (!cancelled) {
-          serverSynced = true
           await refreshNow()
           void refreshWatchStatus()
-          booted = true
         }
       }
 
       void init()
       const timer = window.setInterval(() => {
-        if (!cancelled) void refreshNow()
+        if (!cancelled) void refreshNow({ background: true })
       }, intervalMs)
       const stateSyncTimer = window.setInterval(() => {
         if (cancelled || !companionAvailable()) return
-        void fetchCompanionState().then((remote) => {
-          if (remote && !cancelled) mergeRemoteState(remote, false)
+        if (persistQueued || persistInFlight || persistDirty || lastPersistFailed) return
+        const genBeforeFetch = localStateMutationGen
+        void fetchCompanionState().then((res) => {
+          if (cancelled || !res.ok) return
+          if (
+            persistQueued ||
+            persistInFlight ||
+            persistDirty ||
+            lastPersistFailed ||
+            localStateMutationGen !== genBeforeFetch
+          ) {
+            return
+          }
+          if (!serverSynced) {
+            if (res.state) mergeRemoteState(res.state, localStateMutationGen === 0)
+            serverSynced = true
+            return
+          }
+          if (res.state) mergeRemoteState(res.state, false)
         })
       }, 15_000)
 
@@ -792,9 +1106,24 @@ export function createShoalStore() {
   )
 
   createEffect(
+    () => settingsOpen(),
+    (open) => {
+      if (!open) return
+      const gen = refreshGen
+      void liveClient
+        .getLimits()
+        .then((nextLimits) => {
+          if (gen === refreshGen) setLimits(nextLimits)
+        })
+        .catch(() => {})
+    }
+  )
+
+  createEffect(
     () => inspectedId(),
     (id) => {
       if (id === null) {
+        inspectorGen++
         setInspectedDetails(null)
         setInspectedHaves(null)
         setInspectedPeers(null)
@@ -819,7 +1148,8 @@ export function createShoalStore() {
             if (!cancelled) setDiskUsage(usage)
           },
           () => {
-            if (!cancelled) setDiskUsage(null)
+            // Preserve previous diskUsage on transient fetch failure so an active
+            // disconnected-drive banner is not wiped out.
           }
         )
       }
@@ -833,7 +1163,7 @@ export function createShoalStore() {
   )
 
   function observeSeedLimits(list: TorrentListItem[]) {
-    if (!serverSynced) return
+    if (serverAutomationActive() || !serverSynced) return
     const now = Date.now()
     const known = completedAt()
     let completionChanged = false
@@ -852,7 +1182,9 @@ export function createShoalStore() {
     let rearmed = false
     const enforced = { ...seedLimitEnforced() }
     for (const torrent of list) {
-      if (torrent.stats?.state !== "live" || !torrent.stats.finished) continue
+      if (torrent.stats?.state !== "live" || !torrent.stats.finished || !torrent.stats.live) {
+        continue
+      }
       const hash = torrent.info_hash
       if (inFlightSeedLimits.has(hash) || failedSeedLimits.has(hash)) continue
       const limit = resolveEffectiveSeedLimit(getTagsForTorrent(hash), settings())
@@ -909,21 +1241,14 @@ export function createShoalStore() {
   }
 
   function noteManualStart(torrent: TorrentListItem) {
-    if (!seedLimitEnforced()[torrent.info_hash]) return
-    const next = { ...seedLimitEnforced() }
-    delete next[torrent.info_hash]
-    const limit = resolveEffectiveSeedLimit(getTagsForTorrent(torrent.info_hash), settings())
-    const verdict = evaluateSeedLimit(
-      torrent,
-      completedAt()[torrent.info_hash] ?? null,
-      Date.now(),
-      limit
-    )
-    // An explicit Start clears the lock once the torrent is back under its
-    // limit. While the limit is still exceeded, the lock stays set so this
-    // resume is not paused again on the next poll or after a reload.
-    if (verdict.exceeded) next[torrent.info_hash] = true
-    setSeedLimitEnforced(next)
+    if (!torrent.stats?.finished) return
+    const hash = torrent.info_hash
+    if (!hash || seedLimitEnforced()[hash]) return
+    // Keep the seed-limit lock armed after manually resuming a finished torrent so
+    // neither client polling nor ShoalAutomationEngine immediately re-pauses it.
+    // Once stats.live populates, if the torrent is genuinely under its limit, the
+    // live poll clears seedLimitEnforced[hash] naturally.
+    setSeedLimitEnforced({ ...seedLimitEnforced(), [hash]: true })
     persistShoalState()
   }
 
@@ -982,9 +1307,9 @@ export function createShoalStore() {
   // Actions
   async function startTorrent(id: number) {
     const target = torrents().find((item) => item.id === id)
-    if (target) noteManualStart(target)
     try {
       await liveClient.start(id)
+      if (target) noteManualStart(target)
       await refreshNow()
     } catch (err) {
       toaster("Could not start torrent", {
@@ -1007,6 +1332,10 @@ export function createShoalStore() {
   }
 
   async function removeTorrents(ids: number[], deleteFiles: boolean) {
+    const hashById = new Map(torrents().map((t) => [t.id, t.info_hash]))
+    const succeededIds: number[] = []
+    const succeededHashes = new Set<string>()
+
     for (const id of ids) {
       try {
         if (deleteFiles) {
@@ -1014,6 +1343,9 @@ export function createShoalStore() {
         } else {
           await liveClient.forget(id)
         }
+        succeededIds.push(id)
+        const hash = hashById.get(id)
+        if (hash) succeededHashes.add(hash)
       } catch (err) {
         toaster("Removal failed", {
           type: "error",
@@ -1021,17 +1353,56 @@ export function createShoalStore() {
         })
       }
     }
-    setSelectedIds((prev) => prev.filter((id) => !ids.includes(id)))
-    if (inspectedId() !== null && ids.includes(inspectedId()!)) {
+
+    if (succeededIds.length === 0) return
+
+    setSelectedIds((prev) => prev.filter((id) => !succeededIds.includes(id)))
+    if (inspectedId() !== null && succeededIds.includes(inspectedId()!)) {
       setInspectedId(null)
     }
+
+    if (succeededHashes.size > 0) {
+      let statePruned = false
+      const nextTorrentTags = { ...torrentTags() }
+      const nextMovedHashes = { ...movedHashes() }
+      const nextCompletedAt = { ...completedAt() }
+      const nextEnforced = { ...seedLimitEnforced() }
+
+      for (const hash of succeededHashes) {
+        if (hash in nextTorrentTags) {
+          delete nextTorrentTags[hash]
+          statePruned = true
+        }
+        if (hash in nextMovedHashes) {
+          delete nextMovedHashes[hash]
+          statePruned = true
+        }
+        if (hash in nextCompletedAt) {
+          delete nextCompletedAt[hash]
+          statePruned = true
+        }
+        if (hash in nextEnforced) {
+          delete nextEnforced[hash]
+          statePruned = true
+        }
+      }
+
+      if (statePruned) {
+        setTorrentTags(nextTorrentTags)
+        setMovedHashes(nextMovedHashes)
+        setCompletedAt(nextCompletedAt)
+        setSeedLimitEnforced(nextEnforced)
+        persistShoalState()
+      }
+    }
+
     toaster(deleteFiles ? "Deleted with files" : "Removed from session", {
       description:
-        ids.length === 1
+        succeededIds.length === 1
           ? deleteFiles
             ? "Torrent and downloaded files deleted."
             : "Torrent forgotten; files remain on disk."
-          : `${ids.length} torrents removed.`,
+          : `${succeededIds.length} torrents removed.`,
     })
     await refreshNow()
   }
@@ -1108,17 +1479,35 @@ export function createShoalStore() {
     return liveClient.getPlaylistUrl(id)
   }
 
+  async function copyText(
+    text: string,
+    successTitle: string,
+    successDesc?: string
+  ): Promise<boolean> {
+    if (!text) return false
+    try {
+      if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
+        throw new Error("Clipboard unavailable on this origin (requires HTTPS or localhost)")
+      }
+      await navigator.clipboard.writeText(text)
+      toaster(successTitle, successDesc ? { description: successDesc } : undefined)
+      return true
+    } catch (err) {
+      toaster("Copy failed", {
+        type: "error",
+        description:
+          err instanceof Error && err.message
+            ? err.message
+            : "Clipboard permission was denied.",
+      })
+      return false
+    }
+  }
+
   async function copyPlaylistUrl(id: number) {
     const url = getPlaylistUrl(id)
     if (!url) return
-    try {
-      await navigator.clipboard.writeText(url)
-      toaster("Playlist URL copied", {
-        description: "Paste into VLC, IINA, or mpv to stream.",
-      })
-    } catch {
-      toaster("Copy failed", { type: "error", description: url })
-    }
+    await copyText(url, "Playlist URL copied", "Paste into VLC, IINA, or mpv to stream.")
   }
 
   async function downloadTorrentMetadata(id: number) {
@@ -1192,16 +1581,11 @@ export function createShoalStore() {
       error: 0,
     }
     for (const t of list) {
-      const s = getDerivedStatus(t)
-      if (s === "downloading" || s === "initializing") counts.downloading++
-      else if (s === "seeding") {
-        counts.seeding++
-        counts.completed++
-      } else if (s === "completed") {
-        counts.completed++
-        counts.paused++
-      } else if (s === "paused") counts.paused++
-      else if (s === "error") counts.error++
+      if (matchesStatusFilter(t, "downloading")) counts.downloading++
+      if (matchesStatusFilter(t, "seeding")) counts.seeding++
+      if (matchesStatusFilter(t, "completed")) counts.completed++
+      if (matchesStatusFilter(t, "paused")) counts.paused++
+      if (matchesStatusFilter(t, "error")) counts.error++
     }
     return counts
   })
@@ -1230,14 +1614,7 @@ export function createShoalStore() {
         const assigned = torrentTags()[t.info_hash] || []
         if (!assigned.includes(tagId)) return false
       }
-      if (filter !== "all") {
-        const st = getDerivedStatus(t)
-        if (filter === "downloading" && st !== "downloading" && st !== "initializing") return false
-        if (filter === "seeding" && st !== "seeding") return false
-        if (filter === "completed" && !t.stats?.finished) return false
-        if (filter === "paused" && t.stats?.state !== "paused") return false
-        if (filter === "error" && st !== "error") return false
-      }
+      if (!matchesStatusFilter(t, filter)) return false
       if (query) {
         const hay = `${t.name || ""} ${t.info_hash} ${t.output_folder}`.toLowerCase()
         const tagNames = getTagsForTorrent(t.info_hash)
@@ -1300,12 +1677,14 @@ export function createShoalStore() {
     dhtStats,
     refreshDhtStats,
     streamLogs,
+    copyText,
     copyPlaylistUrl,
     downloadTorrentMetadata,
     limits,
     rqbitVersion,
     companionAvailable,
     managedEngine,
+    serverAutomationActive,
     connectionStatus,
     connectionError,
     speedHistory,
@@ -1349,6 +1728,9 @@ export function createShoalStore() {
     setEditingTagId,
     settingsOpen,
     setSettingsOpen,
+    settingsInitialTab,
+    setSettingsInitialTab,
+    openSettings,
     commandPaletteOpen,
     setCommandPaletteOpen,
     diskUsage,

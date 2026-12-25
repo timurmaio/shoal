@@ -29,6 +29,8 @@ export type ColorSchemePreference = "system" | "light" | "dark"
 
 export type ViewMode = "cards" | "table"
 
+export type SettingsTab = "downloads" | "engine" | "watch" | "connection" | "diagnostics"
+
 export interface AppSettings {
   rqbitUrl: string
   authUsername: string

@@ -26,6 +26,7 @@ export interface EngineConfig {
   disableUpnp: boolean
   ipv4Only: boolean
   peerLimit: number | null
+  extraArgs?: string[]
 }
 
 export interface EngineStatusResponse {
@@ -49,9 +50,16 @@ export interface EngineStatusResponse {
   }
 }
 
+export type AutomationActionKind =
+  | "tag-match"
+  | "auto-move"
+  | "seed-limit-pause"
+  | "seed-limit-forget"
+  | "error"
+
 export interface AutomationActionRecord {
   id: string
-  kind: string
+  kind: AutomationActionKind
   torrentName: string
   infoHash: string
   detail: string
@@ -68,17 +76,37 @@ export interface AutomationStatusResponse {
   lastError: string | null
 }
 
+const ENGINE_STATUS_TIMEOUT_MS = 15_000
+const ENGINE_MUTATION_TIMEOUT_MS = 30_000
+
+function timeoutSignal(ms: number): AbortSignal | undefined {
+  return typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+    ? AbortSignal.timeout(ms)
+    : undefined
+}
+
+function parseJsonObject<T>(text: string): T | null {
+  try {
+    const parsed = JSON.parse(text) as unknown
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null
+    return parsed as T
+  } catch {
+    return null
+  }
+}
+
 async function readErrorMessage(res: Response): Promise<string> {
   const fallback = `Request failed (HTTP ${res.status})`
   try {
     const text = await res.text()
     if (!text) return fallback
-    try {
-      const data = JSON.parse(text) as { error?: string; message?: string; human_readable?: string }
+    const data = parseJsonObject<{ error?: string; message?: string; human_readable?: string }>(
+      text
+    )
+    if (data) {
       return data.error || data.human_readable || data.message || text
-    } catch {
-      return text
     }
+    return text
   } catch {
     return fallback
   }
@@ -92,7 +120,10 @@ async function readJsonPayload<T>(res: Response): Promise<T> {
   if (!text) {
     throw new Error(`Empty response (HTTP ${res.status})`)
   }
-  const data = JSON.parse(text) as T & { ok?: boolean; error?: string }
+  const data = parseJsonObject<T & { ok?: boolean; error?: string }>(text)
+  if (!data) {
+    throw new Error(`Unexpected non-JSON response (HTTP ${res.status})`)
+  }
   if (data.ok === false) {
     throw new Error(data.error || `Request failed (HTTP ${res.status})`)
   }
@@ -101,14 +132,16 @@ async function readJsonPayload<T>(res: Response): Promise<T> {
 
 export async function fetchEngineStatus(): Promise<EngineStatusResponse | null> {
   try {
-    const res = await fetch("/api/shoal/engine")
+    const res = await fetch("/api/shoal/engine", {
+      signal: timeoutSignal(ENGINE_STATUS_TIMEOUT_MS),
+    })
     if (res.status === 404) return null
     if (!res.ok) {
       throw new Error(await readErrorMessage(res))
     }
     const text = await res.text()
     if (!text) return null
-    return JSON.parse(text) as EngineStatusResponse
+    return parseJsonObject<EngineStatusResponse>(text)
   } catch (err) {
     if (err instanceof TypeError) return null
     throw err
@@ -122,6 +155,7 @@ export async function updateEngineConfig(
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
+    signal: timeoutSignal(ENGINE_MUTATION_TIMEOUT_MS),
   })
   return readJsonPayload<EngineStatusResponse>(res)
 }
@@ -129,20 +163,23 @@ export async function updateEngineConfig(
 export async function restartEngine(): Promise<EngineStatusResponse> {
   const res = await fetch("/api/shoal/engine/restart", {
     method: "POST",
+    signal: timeoutSignal(ENGINE_MUTATION_TIMEOUT_MS),
   })
   return readJsonPayload<EngineStatusResponse>(res)
 }
 
 export async function fetchAutomationStatus(): Promise<AutomationStatusResponse | null> {
   try {
-    const res = await fetch("/api/shoal/automation")
+    const res = await fetch("/api/shoal/automation", {
+      signal: timeoutSignal(ENGINE_STATUS_TIMEOUT_MS),
+    })
     if (res.status === 404) return null
     if (!res.ok) {
       throw new Error(await readErrorMessage(res))
     }
     const text = await res.text()
     if (!text) return null
-    return JSON.parse(text) as AutomationStatusResponse
+    return parseJsonObject<AutomationStatusResponse>(text)
   } catch (err) {
     if (err instanceof TypeError) return null
     throw err
