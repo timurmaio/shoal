@@ -106,7 +106,14 @@ export function App() {
       }
 
       const onDragOver = (e: DragEvent) => {
-        if (!isExternalFileDrag(e) || hasOpenDialog()) return
+        if (!isExternalFileDrag(e)) return
+        if (hasOpenDialog()) {
+          if (!e.defaultPrevented) {
+            e.preventDefault()
+            if (e.dataTransfer) e.dataTransfer.dropEffect = "none"
+          }
+          return
+        }
         e.preventDefault()
       }
 
@@ -126,11 +133,18 @@ export function App() {
           resetDragCurtain()
           return
         }
-        queueMicrotask(resetDragCurtain)
+        // Delay reset to the next macrotask so the bubble-phase `onDrop` listener
+        // can read `curtainHoverTagId()` before the curtain clears (microtasks
+        // flush between capture and bubble listeners on native browser events).
+        window.setTimeout(resetDragCurtain, 0)
       }
 
       const onDrop = (e: DragEvent) => {
-        if (!isExternalFileDrag(e) || hasOpenDialog()) return
+        if (!isExternalFileDrag(e)) return
+        if (hasOpenDialog()) {
+          if (!e.defaultPrevented) e.preventDefault()
+          return
+        }
         e.preventDefault()
         const targetTag = curtainHoverTagId()
         resetDragCurtain()
