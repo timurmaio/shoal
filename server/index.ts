@@ -4,10 +4,14 @@ import path from "node:path"
 import { ShoalAutomationEngine } from "./automation.ts"
 import { loadServerConfig, rqbitUrlFromConfig, type ShoalServerConfig } from "./config.ts"
 import {
+  abortActiveProxyRequests,
   handleMoveTorrent,
   handleShoalApiRequest,
+  initWatchFolder,
   readShoalState,
   setShoalRuntimeContext,
+  stopWatchFolder,
+  updateShoalState,
   writeShoalState,
 } from "./middleware.ts"
 import { RqbitSupervisor } from "./supervisor.ts"
@@ -56,6 +60,7 @@ export async function startShoalServer(overrides?: Partial<ShoalServerConfig>): 
     getRqbitUrl: () => supervisor.getStatus().rqbitUrl || rqbitUrlFromConfig(supervisor.getConfig()),
     readState: readShoalState,
     writeState: writeShoalState,
+    updateState: updateShoalState,
     moveTorrent: handleMoveTorrent,
   })
 
@@ -68,32 +73,74 @@ export async function startShoalServer(overrides?: Partial<ShoalServerConfig>): 
 
   const supervisorStatus = await supervisor.start()
   automation.start()
+  await initWatchFolder()
 
-  const distDir = await resolveDistDir()
+  const distDir = path.resolve(await resolveDistDir())
+  const realDistDir = await fs.realpath(distDir).catch(() => distDir)
 
   const server = http.createServer(async (req, res) => {
     const handled = await handleShoalApiRequest(req, res)
     if (handled) return
 
-    const reqPath = (req.url || "/").split("?")[0]
-    const safePath = path.normalize(reqPath).replace(/^(\.\.(\/|\\|$))+/, "")
-    let filePath = path.join(distDir, safePath === "/" ? "index.html" : safePath)
+    const method = (req.method || "GET").toUpperCase()
+    if (method !== "GET" && method !== "HEAD") {
+      res.statusCode = 405
+      res.setHeader("Allow", "GET, HEAD")
+      res.end("Method Not Allowed")
+      return
+    }
+
+    const rawPath = (req.url || "/").split("?")[0]
+    let decodedPath: string
+    try {
+      decodedPath = decodeURIComponent(rawPath)
+    } catch {
+      res.statusCode = 400
+      res.end("Bad Request")
+      return
+    }
+
+    const relativePath = decodedPath === "/" ? "index.html" : decodedPath.replace(/^\/+/, "")
+    let filePath = path.resolve(distDir, relativePath)
+    if (filePath !== distDir && !filePath.startsWith(distDir + path.sep)) {
+      res.statusCode = 403
+      res.end("Forbidden")
+      return
+    }
 
     try {
-      const stat = await fs.stat(filePath)
+      let stat = await fs.stat(filePath)
       if (stat.isDirectory()) {
         filePath = path.join(filePath, "index.html")
+        stat = await fs.stat(filePath)
       }
-      const content = await fs.readFile(filePath)
+      const realFile = await fs.realpath(filePath)
+      if (realFile !== realDistDir && !realFile.startsWith(realDistDir + path.sep)) {
+        res.statusCode = 403
+        res.end("Forbidden")
+        return
+      }
       const ext = path.extname(filePath)
       res.statusCode = 200
       res.setHeader("Content-Type", MIME_TYPES[ext] || "application/octet-stream")
+      if (method === "HEAD") {
+        res.setHeader("Content-Length", String(stat.size))
+        res.end()
+        return
+      }
+      const content = await fs.readFile(filePath)
       res.end(content)
     } catch {
       try {
-        const indexHtml = await fs.readFile(path.join(distDir, "index.html"))
+        const indexPath = path.join(distDir, "index.html")
+        const indexHtml = await fs.readFile(indexPath)
         res.statusCode = 200
         res.setHeader("Content-Type", "text/html; charset=utf-8")
+        if (method === "HEAD") {
+          res.setHeader("Content-Length", String(indexHtml.length))
+          res.end()
+          return
+        }
         res.end(indexHtml)
       } catch {
         res.statusCode = 404
@@ -102,13 +149,20 @@ export async function startShoalServer(overrides?: Partial<ShoalServerConfig>): 
     }
   })
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject)
-    server.listen(config.port, config.host, () => {
-      server.off("error", reject)
-      resolve()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject)
+      server.listen(config.port, config.host, () => {
+        server.off("error", reject)
+        resolve()
+      })
     })
-  })
+  } catch (err) {
+    stopWatchFolder()
+    automation.stop()
+    await supervisor.stop().catch(() => {})
+    throw err
+  }
 
   const displayHost = config.host === "0.0.0.0" || config.host === "::" ? "localhost" : config.host
   const engineSummary = !config.managedRqbit
@@ -130,9 +184,21 @@ export async function startShoalServer(overrides?: Partial<ShoalServerConfig>): 
     if (shuttingDown) return
     shuttingDown = true
     console.log(`\nReceived ${signal}, shutting down Shoal...`)
+    stopWatchFolder()
     automation.stop()
+    abortActiveProxyRequests()
     await new Promise<void>((resolve) => {
-      server.close(() => resolve())
+      const timer = setTimeout(() => {
+        server.closeAllConnections?.()
+        resolve()
+      }, 2000)
+      timer.unref?.()
+      server.close(() => {
+        clearTimeout(timer)
+        resolve()
+      })
+      server.closeIdleConnections?.()
+      server.closeAllConnections?.()
     })
     await supervisor.stop()
     process.exit(0)
@@ -149,5 +215,8 @@ export async function startShoalServer(overrides?: Partial<ShoalServerConfig>): 
 }
 
 if (import.meta.main) {
-  void startShoalServer()
+  startShoalServer().catch((err) => {
+    console.error(`[shoal] Fatal startup error: ${err instanceof Error ? err.message : String(err)}`)
+    process.exit(1)
+  })
 }

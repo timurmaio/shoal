@@ -409,4 +409,121 @@ describe("ShoalAutomationEngine", () => {
     expect(status.lastError).toContain("ECONNREFUSED")
     expect(status.lastTickAt).toBe(new Date(1_700_000_000_000).toISOString())
   })
+
+  test("preserves concurrent browser state edits made during a slow EXDEV auto-move", async () => {
+    let state: Record<string, unknown> = {
+      tags: [
+        makeTag({
+          id: "tag-movies",
+          name: "Movies",
+          targetFolder: "/downloads/movies",
+          autoMoveOnComplete: true,
+        }),
+        makeTag({
+          id: "tag-manual",
+          name: "Manual",
+          targetFolder: "/downloads/manual",
+        }),
+      ],
+      torrentTags: {
+        "hash-slow": ["tag-movies"],
+      },
+      moveHistory: [],
+      movedHashes: {},
+    }
+
+    const fetchFn: typeof fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          torrents: [
+            makeTorrent({
+              id: 50,
+              info_hash: "hash-slow",
+              name: "BigMovie.mkv",
+              output_folder: "/downloads/incoming",
+              finished: true,
+            }),
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )) as typeof fetch
+
+    const engine = new ShoalAutomationEngine({
+      getRqbitUrl: () => "http://127.0.0.1:3030",
+      readState: async () => structuredClone(state),
+      updateState: async (mutator) => {
+        const next = mutator(structuredClone(state))
+        if (next) state = structuredClone(next)
+        return next
+      },
+      moveTorrent: async (req) => {
+        // Simulate a concurrent browser tag edit happening while this EXDEV move is running.
+        state = {
+          ...state,
+          torrentTags: {
+            ...(state.torrentTags as Record<string, string[]>),
+            "hash-browser-edited": ["tag-manual"],
+          },
+          browserCustomFlag: "preserved",
+        }
+        return {
+          ok: true,
+          newId: 500,
+          fromFolder: "/downloads/incoming",
+          toFolder: req.targetFolder,
+          movedCount: 1,
+        }
+      },
+      fetchFn,
+      now: () => 1_700_000_000_000,
+    })
+
+    await engine.tick()
+
+    // Both the concurrent browser edit AND the automation move delta must be present!
+    expect((state.torrentTags as Record<string, string[]>)["hash-browser-edited"]).toEqual(["tag-manual"])
+    expect(state.browserCustomFlag).toBe("preserved")
+    expect((state.movedHashes as Record<string, string>)["hash-slow"]).toBe("/downloads/movies")
+  })
+
+  test("skips seed-limit enforcement in the same tick for torrents just auto-moved", async () => {
+    const h = createHarness({
+      initialState: {
+        tags: [
+          makeTag({
+            id: "tag-movies",
+            name: "Movies",
+            targetFolder: "/downloads/movies",
+            autoMoveOnComplete: true,
+            maxRatio: 1.0,
+            seedLimitAction: "pause",
+          }),
+        ],
+        torrentTags: {
+          "hash-move-and-ratio": ["tag-movies"],
+        },
+        moveHistory: [],
+        movedHashes: {},
+      },
+      torrents: [
+        makeTorrent({
+          id: 60,
+          info_hash: "hash-move-and-ratio",
+          name: "Movie.mkv",
+          output_folder: "/downloads/incoming",
+          finished: true,
+          state: "live",
+          downloaded: 1_000,
+          uploaded: 2_000,
+        }),
+      ],
+    })
+
+    await h.engine.tick()
+
+    expect(h.moveCalls.length).toBe(1)
+    // Must NOT call /torrents/60/pause in the same tick because torrent #60 was just forgotten & re-added.
+    const seedPostCalls = h.fetchCalls.filter((c) => c.method === "POST")
+    expect(seedPostCalls.length).toBe(0)
+  })
 })

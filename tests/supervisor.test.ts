@@ -7,10 +7,12 @@ import {
   getDefaultServerConfig,
   listNetworkInterfaces,
   loadServerConfig,
+  readEnvOverrides,
   rqbitUrlFromConfig,
   saveServerConfig,
   validateServerConfigPatch,
 } from "../server/config.ts"
+import { DriveNotMountedError } from "../server/drives.ts"
 import { generateLaunchAgentPlist, LAUNCH_AGENT_LABEL } from "../server/service.ts"
 import {
   buildRqbitArgs,
@@ -134,6 +136,8 @@ describe("validateServerConfigPatch", () => {
     expect(validateServerConfigPatch({ managedRqbit: "true" }).ok).toBe(false)
     expect(validateServerConfigPatch({ peerLimit: 0 }).ok).toBe(false)
     expect(validateServerConfigPatch({ extraArgs: ["--ok", 123] }).ok).toBe(false)
+    expect(validateServerConfigPatch({ rqbitListenAddr: ":3032" }).ok).toBe(false)
+    expect(validateServerConfigPatch({ rqbitListenAddr: "http://127.0.0.1:3032" }).ok).toBe(false)
     expect(validateServerConfigPatch(null).ok).toBe(false)
   })
 
@@ -168,6 +172,43 @@ describe("config persistence and helpers", () => {
     }
   })
 
+  test("loads valid fields from config.json even when an unrelated field is invalid", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "shoal-partial-cfg-"))
+    try {
+      await fs.writeFile(
+        path.join(tmpDir, "config.json"),
+        JSON.stringify({
+          bindDevice: "en0",
+          port: 99999,
+          peerLimit: 150,
+          rqbitListenAddr: "http://bad-scheme:3032",
+        }),
+        "utf8"
+      )
+      const loaded = await loadServerConfig({ dataDir: tmpDir })
+      expect(loaded.bindDevice).toBe("en0")
+      expect(loaded.peerLimit).toBe(150)
+      expect(loaded.port).toBe(3031)
+      expect(loaded.rqbitListenAddr).toBe("127.0.0.1:3032")
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  test("readEnvOverrides supports PORT fallback and SHOAL_PEER_LIMIT", () => {
+    const env1 = readEnvOverrides({ PORT: "4321", SHOAL_PEER_LIMIT: "120" })
+    expect(env1.port).toBe(4321)
+    expect(env1.peerLimit).toBe(120)
+
+    const env2 = readEnvOverrides({ SHOAL_PORT: "5555", PORT: "4321", SHOAL_PEER_LIMIT: "null" })
+    expect(env2.port).toBe(5555)
+    expect(env2.peerLimit).toBeNull()
+
+    const env3 = readEnvOverrides({ SHOAL_BIND_DEVICE: "en0; rm -rf /", SHOAL_PEER_LIMIT: "-5" })
+    expect(env3.bindDevice).toBeUndefined()
+    expect(env3.peerLimit).toBeUndefined()
+  })
+
   test("rqbitUrlFromConfig converts listen addresses cleanly", () => {
     expect(rqbitUrlFromConfig({ rqbitListenAddr: "127.0.0.1:3030" })).toBe("http://127.0.0.1:3030")
     expect(rqbitUrlFromConfig({ rqbitListenAddr: "0.0.0.0:3030" })).toBe("http://127.0.0.1:3030")
@@ -195,6 +236,9 @@ describe("generateLaunchAgentPlist", () => {
     expect(plist).toContain("/tmp/A&amp;B &lt;C&gt; &quot;D&quot; &apos;E&apos;")
     expect(plist).toContain("<key>SHOAL_TAG</key>\n    <string>x&amp;y</string>")
     expect(plist).toContain("/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin")
+    expect(plist).toContain(path.join(os.homedir(), ".bun", "bin"))
+    expect(plist).toContain(path.join(os.homedir(), ".shoal", "bin"))
+    expect(plist).toContain(path.join(os.homedir(), ".cargo", "bin"))
   })
 })
 
@@ -293,23 +337,58 @@ describe("discoverRqbitBinary and RqbitSupervisor", () => {
     await supervisor.stop()
   })
 
-  test("sets missing-binary state without throwing when binary is absent", async () => {
-    const origPath = process.env.PATH
-    process.env.PATH = ""
-    try {
-      const supervisor = new RqbitSupervisor({
+  test("sets missing-binary state deterministically without spawning rqbit", async () => {
+    const supervisor = new RqbitSupervisor(
+      {
         ...getDefaultServerConfig(),
         managedRqbit: true,
         rqbitBin: "/nonexistent/path/to/rqbit",
-      })
-      const status = await supervisor.start()
-      // Only assert missing-binary if common system locations don't have rqbit installed.
-      if (status.state === "missing-binary") {
-        expect(status.lastError).toContain("brew install rqbit")
+      },
+      {
+        discoverBinary: async () => null,
       }
-      await supervisor.stop()
+    )
+    const status = await supervisor.start()
+    expect(status.state).toBe("missing-binary")
+    expect(status.pid).toBeNull()
+    expect(status.lastError).toContain("brew install rqbit")
+    await supervisor.stop()
+  })
+
+  test("sets error state and schedules retry when downloadDir drive is unmounted", async () => {
+    let mountChecks = 0
+    const supervisor = new RqbitSupervisor(
+      {
+        ...getDefaultServerConfig(),
+        managedRqbit: true,
+        downloadDir: "/Volumes/WD_BLACK/Downloads",
+      },
+      {
+        discoverBinary: async () => "/fake/bin/rqbit",
+        assertDriveMounted: async () => {
+          mountChecks += 1
+          throw new DriveNotMountedError({
+            mounted: false,
+            mountRoot: "/Volumes/WD_BLACK",
+            driveName: "WD_BLACK",
+          })
+        },
+        backoffDelaysMs: [25, 25],
+      }
+    )
+
+    try {
+      const status = await supervisor.start()
+      expect(status.state).toBe("error")
+      expect(status.pid).toBeNull()
+      expect(status.lastError).toContain('External drive "WD_BLACK" is not connected')
+      expect(mountChecks).toBe(1)
+
+      // Wait for scheduled retry to fire automatically.
+      await new Promise((resolve) => setTimeout(resolve, 90))
+      expect(mountChecks).toBeGreaterThanOrEqual(2)
     } finally {
-      process.env.PATH = origPath
+      await supervisor.stop()
     }
   })
 })

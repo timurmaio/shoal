@@ -106,14 +106,26 @@ export function listNetworkInterfaces(): NetworkInterfaceInfo[] {
   return result
 }
 
+export const UI_EDITABLE_ENGINE_CONFIG_KEYS = new Set<string>([
+  "downloadDir",
+  "bindDevice",
+  "rqbitListenPort",
+  "fastresume",
+  "disableUpnp",
+  "ipv4Only",
+  "peerLimit",
+])
+
 function isValidPort(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 65535
 }
 
 function isValidListenAddr(value: string): boolean {
-  if (!value || /\s/.test(value) || value.includes("\0")) return false
+  if (!value || /\s/.test(value) || value.includes("\0") || value.includes("://")) return false
   const lastColon = value.lastIndexOf(":")
-  if (lastColon === -1 || lastColon === value.length - 1) return false
+  if (lastColon <= 0 || lastColon === value.length - 1) return false
+  const hostPart = value.slice(0, lastColon).trim()
+  if (!hostPart) return false
   const portPart = value.slice(lastColon + 1)
   if (!/^\d+$/.test(portPart)) return false
   const port = Number(portPart)
@@ -265,36 +277,113 @@ function parseEnvPort(value: string | undefined): number | undefined {
   return isValidPort(num) ? num : undefined
 }
 
-function readEnvOverrides(env: NodeJS.ProcessEnv = process.env): Partial<ShoalServerConfig> {
-  const overrides: Partial<ShoalServerConfig> = {}
+function parseEnvPeerLimit(value: string | undefined): number | null | undefined {
+  if (value === undefined) return undefined
+  const trimmed = value.trim().toLowerCase()
+  if (!trimmed || trimmed === "null" || trimmed === "none") return null
+  const num = Number(trimmed)
+  if (Number.isInteger(num) && num >= 1) return num
+  return undefined
+}
 
-  if (env.SHOAL_HOST?.trim()) overrides.host = env.SHOAL_HOST.trim()
-  const port = parseEnvPort(env.SHOAL_PORT)
-  if (port !== undefined) overrides.port = port
-  if (env.SHOAL_DATA_DIR?.trim()) overrides.dataDir = env.SHOAL_DATA_DIR.trim()
-  if (env.SHOAL_DOWNLOAD_DIR?.trim()) overrides.downloadDir = env.SHOAL_DOWNLOAD_DIR.trim()
+export function readEnvOverrides(env: NodeJS.ProcessEnv = process.env): Partial<ShoalServerConfig> {
+  const rawOverrides: Record<string, unknown> = {}
 
-  const managedRqbit = parseEnvBoolean(env.SHOAL_MANAGED_RQBIT)
-  if (managedRqbit !== undefined) overrides.managedRqbit = managedRqbit
-
-  if (env.SHOAL_RQBIT_BIN !== undefined) overrides.rqbitBin = env.SHOAL_RQBIT_BIN.trim()
-  if (env.SHOAL_RQBIT_LISTEN_ADDR?.trim()) overrides.rqbitListenAddr = env.SHOAL_RQBIT_LISTEN_ADDR.trim()
-
-  const listenPort = parseEnvPort(env.SHOAL_LISTEN_PORT)
-  if (listenPort !== undefined) overrides.rqbitListenPort = listenPort
-
-  if (env.SHOAL_BIND_DEVICE !== undefined && BIND_DEVICE_RE.test(env.SHOAL_BIND_DEVICE.trim())) {
-    overrides.bindDevice = env.SHOAL_BIND_DEVICE.trim()
+  if (env.SHOAL_HOST !== undefined && env.SHOAL_HOST.trim() !== "") {
+    rawOverrides.host = env.SHOAL_HOST.trim()
   }
 
-  const fastresume = parseEnvBoolean(env.SHOAL_FASTRESUME)
-  if (fastresume !== undefined) overrides.fastresume = fastresume
+  const rawPort = env.SHOAL_PORT?.trim() ? env.SHOAL_PORT : env.PORT
+  if (rawPort !== undefined && rawPort.trim() !== "") {
+    const port = parseEnvPort(rawPort)
+    if (port !== undefined) {
+      rawOverrides.port = port
+    } else {
+      console.warn(`[shoal] Ignoring invalid port env value: ${rawPort}`)
+    }
+  }
 
-  const disableUpnp = parseEnvBoolean(env.SHOAL_DISABLE_UPNP)
-  if (disableUpnp !== undefined) overrides.disableUpnp = disableUpnp
+  if (env.SHOAL_DATA_DIR !== undefined && env.SHOAL_DATA_DIR.trim() !== "") {
+    rawOverrides.dataDir = env.SHOAL_DATA_DIR.trim()
+  }
+  if (env.SHOAL_DOWNLOAD_DIR !== undefined && env.SHOAL_DOWNLOAD_DIR.trim() !== "") {
+    rawOverrides.downloadDir = env.SHOAL_DOWNLOAD_DIR.trim()
+  }
 
-  const ipv4Only = parseEnvBoolean(env.SHOAL_IPV4_ONLY)
-  if (ipv4Only !== undefined) overrides.ipv4Only = ipv4Only
+  if (env.SHOAL_MANAGED_RQBIT !== undefined && env.SHOAL_MANAGED_RQBIT.trim() !== "") {
+    const managedRqbit = parseEnvBoolean(env.SHOAL_MANAGED_RQBIT)
+    if (managedRqbit !== undefined) {
+      rawOverrides.managedRqbit = managedRqbit
+    } else {
+      console.warn(`[shoal] Ignoring invalid SHOAL_MANAGED_RQBIT value: ${env.SHOAL_MANAGED_RQBIT}`)
+    }
+  }
+
+  if (env.SHOAL_RQBIT_BIN !== undefined) {
+    rawOverrides.rqbitBin = env.SHOAL_RQBIT_BIN.trim()
+  }
+  if (env.SHOAL_RQBIT_LISTEN_ADDR !== undefined && env.SHOAL_RQBIT_LISTEN_ADDR.trim() !== "") {
+    rawOverrides.rqbitListenAddr = env.SHOAL_RQBIT_LISTEN_ADDR.trim()
+  }
+
+  if (env.SHOAL_LISTEN_PORT !== undefined && env.SHOAL_LISTEN_PORT.trim() !== "") {
+    const listenPort = parseEnvPort(env.SHOAL_LISTEN_PORT)
+    if (listenPort !== undefined) {
+      rawOverrides.rqbitListenPort = listenPort
+    } else {
+      console.warn(`[shoal] Ignoring invalid SHOAL_LISTEN_PORT value: ${env.SHOAL_LISTEN_PORT}`)
+    }
+  }
+
+  if (env.SHOAL_BIND_DEVICE !== undefined) {
+    rawOverrides.bindDevice = env.SHOAL_BIND_DEVICE.trim()
+  }
+
+  if (env.SHOAL_FASTRESUME !== undefined && env.SHOAL_FASTRESUME.trim() !== "") {
+    const fastresume = parseEnvBoolean(env.SHOAL_FASTRESUME)
+    if (fastresume !== undefined) {
+      rawOverrides.fastresume = fastresume
+    } else {
+      console.warn(`[shoal] Ignoring invalid SHOAL_FASTRESUME value: ${env.SHOAL_FASTRESUME}`)
+    }
+  }
+
+  if (env.SHOAL_DISABLE_UPNP !== undefined && env.SHOAL_DISABLE_UPNP.trim() !== "") {
+    const disableUpnp = parseEnvBoolean(env.SHOAL_DISABLE_UPNP)
+    if (disableUpnp !== undefined) {
+      rawOverrides.disableUpnp = disableUpnp
+    } else {
+      console.warn(`[shoal] Ignoring invalid SHOAL_DISABLE_UPNP value: ${env.SHOAL_DISABLE_UPNP}`)
+    }
+  }
+
+  if (env.SHOAL_IPV4_ONLY !== undefined && env.SHOAL_IPV4_ONLY.trim() !== "") {
+    const ipv4Only = parseEnvBoolean(env.SHOAL_IPV4_ONLY)
+    if (ipv4Only !== undefined) {
+      rawOverrides.ipv4Only = ipv4Only
+    } else {
+      console.warn(`[shoal] Ignoring invalid SHOAL_IPV4_ONLY value: ${env.SHOAL_IPV4_ONLY}`)
+    }
+  }
+
+  if (env.SHOAL_PEER_LIMIT !== undefined) {
+    const peerLimit = parseEnvPeerLimit(env.SHOAL_PEER_LIMIT)
+    if (peerLimit !== undefined) {
+      rawOverrides.peerLimit = peerLimit
+    } else {
+      console.warn(`[shoal] Ignoring invalid SHOAL_PEER_LIMIT value: ${env.SHOAL_PEER_LIMIT}`)
+    }
+  }
+
+  const overrides: Partial<ShoalServerConfig> = {}
+  for (const [key, value] of Object.entries(rawOverrides)) {
+    const check = validateServerConfigPatch({ [key]: value })
+    if (check.ok) {
+      Object.assign(overrides, check.patch)
+    } else {
+      console.warn(`[shoal] Ignoring invalid env override for ${key}: ${check.error}`)
+    }
+  }
 
   return overrides
 }
@@ -322,12 +411,18 @@ export async function loadServerConfig(overrides?: Partial<ShoalServerConfig>): 
   let filePatch: Partial<ShoalServerConfig> = {}
   try {
     const rawText = await fs.readFile(configPath, "utf8")
-    const parsed = JSON.parse(rawText)
-    const validation = validateServerConfigPatch(parsed)
-    if (validation.ok) {
-      filePatch = validation.patch
+    const parsed = JSON.parse(rawText) as unknown
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      console.warn(`[shoal] Ignoring invalid config at ${configPath}: Configuration must be a JSON object.`)
     } else {
-      console.warn(`[shoal] Ignoring invalid config at ${configPath}: ${validation.error}`)
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        const check = validateServerConfigPatch({ [key]: value })
+        if (check.ok) {
+          Object.assign(filePatch, check.patch)
+        } else {
+          console.warn(`[shoal] Skipping invalid config field "${key}" in ${configPath}: ${check.error}`)
+        }
+      }
     }
   } catch (err) {
     const code = (err as NodeJS.ErrnoException | undefined)?.code
@@ -376,9 +471,14 @@ export async function saveServerConfig(config: ShoalServerConfig, dataDir?: stri
     2,
   ) + "\n"
 
-  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`
-  await fs.writeFile(tmpPath, payload, "utf8")
-  await fs.rename(tmpPath, targetPath)
+  const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+  try {
+    await fs.writeFile(tmpPath, payload, "utf8")
+    await fs.rename(tmpPath, targetPath)
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(() => {})
+    throw err
+  }
   return targetPath
 }
 

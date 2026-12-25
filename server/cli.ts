@@ -1,8 +1,11 @@
 import path from "node:path"
 import {
+  expandHomeDir,
   getConfigPath,
+  getDefaultServerConfig,
   listNetworkInterfaces,
   loadServerConfig,
+  readEnvOverrides,
   saveServerConfig,
   validateServerConfigPatch,
   type ShoalServerConfig,
@@ -10,6 +13,7 @@ import {
 import {
   getLaunchAgentStatus,
   installLaunchAgent,
+  resolveStableBunPath,
   uninstallLaunchAgent,
 } from "./service.ts"
 import { discoverRqbitBinary, probeRqbitVersion } from "./supervisor.ts"
@@ -176,12 +180,13 @@ export function parseCliArgs(argv: string[]): ParsedCliArgs {
   return { command, overrides, errors }
 }
 
-function buildServiceProgramArgs(overrides: Partial<ShoalServerConfig>): string[] {
+async function buildServiceProgramArgs(dataDir?: string): Promise<string[]> {
   const cliPath = path.resolve(import.meta.dirname, "cli.ts")
-  const args = [process.execPath, "run", cliPath, "start"]
-  // Only pin --data-dir in the plist; all other overrides are saved to config.json
-  // so edits made later in the Shoal Engine UI persist across Mac mini reboots.
-  if (overrides.dataDir !== undefined) args.push("--data-dir", overrides.dataDir)
+  const bunPath = await resolveStableBunPath(process.execPath)
+  const args = [bunPath, "run", cliPath, "start"]
+  // Only pin --data-dir in the plist when non-default; all other overrides are saved to
+  // config.json so edits made later in the Shoal Engine UI persist across Mac mini reboots.
+  if (dataDir !== undefined) args.push("--data-dir", dataDir)
   return args
 }
 
@@ -265,13 +270,17 @@ export async function runCli(argv: string[] = process.argv.slice(2), hooks?: Cli
     }
 
     case "service-install": {
+      const envOverrides = readEnvOverrides()
       const config = await loadServerConfig(patchCheck.patch)
-      if (Object.keys(patchCheck.patch).length > 0) {
+      if (Object.keys(patchCheck.patch).length > 0 || Object.keys(envOverrides).length > 0) {
         await saveServerConfig(config, config.dataDir)
       }
+      const defaultDataDir = path.resolve(expandHomeDir(getDefaultServerConfig().dataDir))
+      const effectiveDataDir = path.resolve(expandHomeDir(config.dataDir))
+      const pinnedDataDir = effectiveDataDir !== defaultDataDir ? effectiveDataDir : undefined
       const result = await installLaunchAgent({
-        programArgs: buildServiceProgramArgs(patchCheck.patch),
-        workingDirectory: process.cwd(),
+        programArgs: await buildServiceProgramArgs(pinnedDataDir),
+        workingDirectory: path.resolve(import.meta.dirname, ".."),
         logDir: path.join(config.dataDir, "logs"),
       })
       console.log(`Installed launchd service ${result.label}`)
@@ -289,17 +298,17 @@ export async function runCli(argv: string[] = process.argv.slice(2), hooks?: Cli
     }
 
     case "start": {
-      const config = await loadServerConfig(patchCheck.patch)
       if (hooks?.startServer) {
+        const config = await loadServerConfig(patchCheck.patch)
         await hooks.startServer(config)
         return 0
       }
 
       const mod = (await import("./index.ts")) as {
-        startShoalServer?: (cfg: ShoalServerConfig) => Promise<unknown>
+        startShoalServer?: (cfg?: Partial<ShoalServerConfig>) => Promise<unknown>
       }
       if (typeof mod.startShoalServer === "function") {
-        await mod.startShoalServer(config)
+        await mod.startShoalServer(patchCheck.patch)
         return 0
       }
 
