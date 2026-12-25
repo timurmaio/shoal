@@ -11,7 +11,7 @@ A friendlier, all-in-one web client and server for [rqbit](https://github.com/ik
 - **Seed Limits**: Per-tag and global max ratio / max seed time rules that automatically pause or remove (keeping files) completed torrents—enforced 24/7 even when browser tabs are closed.
 - **`⌘K` Command Palette**: Fast keyboard navigation for adding torrents, jumping to filters/tags, toggling themes, and opening settings.
 - **Mobile Drawer & PWA**: Responsive mobile navigation drawer and web app manifest for installing Shoal to your phone or tablet home screen.
-- **Full Transfer Control**: Drag-and-drop `.torrent` files, `⌘V` / `Ctrl+V` magnet paste, pre-download file selection (`list_only=true`), live selective file toggling, piece availability map, peer inspector, streaming/M3U playlists, speed limits, live logs, and interactive Demo Mode.
+- **Full Transfer Control**: Drag-and-drop `.torrent` files, `⌘V` / `Ctrl+V` magnet paste, pre-download file selection (`list_only=true`), live selective file toggling, piece availability map, peer inspector, streaming/M3U playlists, speed limits, and live logs.
 
 ## All-in-One Server Mode
 

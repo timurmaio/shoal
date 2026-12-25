@@ -4,8 +4,8 @@ import {
   type MoveTorrentRequest,
   type MoveTorrentResult,
 } from "../server/automation.ts"
-import type { TorrentListItem } from "../src/types/rqbit.ts"
-import type { TagDefinition } from "../src/types/shoal.ts"
+import type { TorrentListItem } from "../src/shared/types/rqbit.ts"
+import type { TagDefinition } from "../src/shared/types/shoal.ts"
 
 function makeTorrent(overrides: Partial<TorrentListItem> & {
   id: number

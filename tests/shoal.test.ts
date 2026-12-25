@@ -1,29 +1,26 @@
 import { describe, expect, test } from "bun:test"
-import { DemoRqbitEngine } from "../src/api/demo-engine"
-import { buildBasicAuthHeader } from "../src/api/rqbit-client"
-import type { TorrentFile, TorrentListItem } from "../src/types/rqbit"
-import type { TagDefinition } from "../src/types/shoal"
+import { buildFileTree, collectTreeFileIds } from "../src/features/torrents/utils/file-tree"
 import {
   describeSeedLimit,
   evaluateSeedLimit,
   resolveEffectiveSeedLimit,
   type EffectiveSeedLimit,
   type SeedLimitSettings,
-} from "../src/utils/seed-limits"
-import { buildFileTree, collectTreeFileIds } from "../src/utils/file-tree"
+} from "../src/features/torrents/utils/seed-limits"
+import { buildBasicAuthHeader } from "../src/shared/api/rqbit-client"
+import type { TorrentFile, TorrentListItem } from "../src/shared/types/rqbit"
+import type { TagDefinition } from "../src/shared/types/shoal"
 import {
   buildMagnetLink,
   computeOnlyFilesParam,
   formatBytes,
   formatEta,
   formatRatio,
-  getDerivedStatus,
-  getProgressPercent,
   getStatusLabel,
   isMediaFile,
   normalizeFolderPath,
   parseMagnetDisplayName,
-} from "../src/utils/format"
+} from "../src/shared/utils/format"
 
 const makeFile = (name: string, length: number, padding = false): TorrentFile => ({
   name,
@@ -102,56 +99,6 @@ describe("file tree builder", () => {
     expect(tree.dirs.map((d) => d.name)).toEqual(["Season 1"])
     expect(tree.dirs[0].dirs.map((d) => d.name)).toEqual(["Subtitles"])
     expect(collectTreeFileIds(tree).sort()).toEqual([0, 1, 2])
-  })
-})
-
-describe("DemoRqbitEngine", () => {
-  test("lists torrents, pauses, starts, toggles files, and moves folders", () => {
-    const engine = new DemoRqbitEngine()
-    const initial = engine.listTorrents().torrents
-    expect(initial.length).toBeGreaterThan(0)
-
-    const target = initial[0]
-    expect(getDerivedStatus(target)).toBe("downloading")
-
-    engine.pause(target.id)
-    const paused = engine.listTorrents().torrents.find((t) => t.id === target.id)!
-    expect(getDerivedStatus(paused)).toBe("paused")
-
-    engine.start(target.id)
-    const resumed = engine.listTorrents().torrents.find((t) => t.id === target.id)!
-    expect(getDerivedStatus(resumed)).toBe("downloading")
-
-    engine.updateOnlyFiles(target.id, [0])
-    const details = engine.getTorrentDetails(target.id)
-    expect(details.files[0].included).toBe(true)
-    expect(details.files[1].included).toBe(false)
-
-    const moved = engine.move(target.id, "/downloads/movies", true)
-    expect(moved.toFolder).toBe("/downloads/movies")
-    expect(moved.preservedMetadata).toBe(true)
-    expect(engine.getTorrentDetails(target.id).output_folder).toBe("/downloads/movies")
-  })
-
-  test("completes near-finished torrent on tick, supports magnet add, DHT stats, and metadata", () => {
-    const engine = new DemoRqbitEngine()
-    for (let i = 0; i < 20; i++) {
-      engine.tick(1)
-    }
-    const first = engine.listTorrents().torrents.find((t) => t.id === 1)!
-    expect(first.stats?.finished).toBe(true)
-    expect(getProgressPercent(first)).toBe(100)
-
-    const added = engine.uploadTorrent(
-      "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Ubuntu.26.04.iso",
-      { output_folder: "/downloads/isos", paused: true }
-    )
-    expect(added.id).not.toBeNull()
-    expect(added.details.name).toBe("Ubuntu.26.04.iso")
-    expect(added.output_folder).toBe("/downloads/isos")
-
-    expect(engine.getDhtStats().routing_table_size).toBeGreaterThan(0)
-    expect(engine.getTorrentMetadata(1).filename).toContain(".torrent")
   })
 })
 

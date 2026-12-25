@@ -1,11 +1,11 @@
 import path from "node:path"
-import type { ListTorrentsResponse, TorrentListItem } from "../src/types/rqbit.ts"
-import type { MoveEvent, SeedLimitAction, TagDefinition } from "../src/types/shoal.ts"
 import {
   evaluateSeedLimit,
   resolveEffectiveSeedLimit,
   type SeedLimitSettings,
-} from "../src/utils/seed-limits.ts"
+} from "../src/features/torrents/utils/seed-limits.ts"
+import type { ListTorrentsResponse, TorrentListItem } from "../src/shared/types/rqbit.ts"
+import type { MoveEvent, SeedLimitAction, TagDefinition } from "../src/shared/types/shoal.ts"
 
 export type AutomationActionKind =
   | "tag-match"
