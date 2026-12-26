@@ -100,6 +100,7 @@ export function AutomationPipeline() {
               return (
                 <button
                   type="button"
+                  aria-pressed={isActive() ? "true" : "false"}
                   onClick={() => setActiveIndex(idx())}
                   class={`text-left rounded-2xl border p-5 transition cursor-pointer flex flex-col gap-3 ${
                     isActive()
@@ -158,7 +159,7 @@ export function AutomationPipeline() {
             <div class="flex items-center justify-between text-[11px] text-muted-foreground pb-2.5 mb-2.5 border-b border-border">
               <span class="inline-flex items-center gap-1.5">
                 <IconCheckCircle width={13} height={13} class="text-up" />
-                <span>~/.shoal/logs/automation.log</span>
+                <span>~/.shoal/logs/shoal.out.log</span>
               </span>
               <span class="text-up">active</span>
             </div>

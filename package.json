@@ -17,7 +17,7 @@
     "build:all": "bun --filter @shoal/web build && bun --filter @shoal/landing build",
     "preview": "bun --filter @shoal/web preview",
     "preview:landing": "bun --filter @shoal/landing preview",
-    "typecheck": "bun --filter @shoal/shared typecheck && bun --filter @shoal/web typecheck && bun --filter @shoal/landing typecheck",
+    "typecheck": "tsc --noEmit && bun --filter @shoal/shared typecheck && bun --filter @shoal/server typecheck && bun --filter @shoal/web typecheck && bun --filter @shoal/landing typecheck",
     "test": "bun test",
     "server": "bun run apps/server/src/index.ts",
     "shoal": "bun run apps/server/src/cli.ts",
@@ -28,6 +28,7 @@
     "doctor": "bun run apps/server/src/cli.ts doctor"
   },
   "devDependencies": {
+    "@types/bun": "^1.5.0",
     "typescript": "^5.8.0"
   }
 }

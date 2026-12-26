@@ -1,9 +1,18 @@
+import path from "node:path"
 import tailwindcss from "@tailwindcss/vite"
 import solid from "@solidjs/vite-plugin"
 import { defineConfig, type Plugin } from "vite"
-import { handleShoalApiRequest } from "@shoal/server/middleware"
+import { handleShoalApiRequest, setShoalRuntimeContext } from "@shoal/server/middleware"
+
+const WORKSPACE_ROOT = path.resolve(import.meta.dirname, "../..")
 
 function shoalCompanionPlugin(): Plugin {
+  const ensureDataDir = () => {
+    setShoalRuntimeContext({
+      dataDir: process.env.SHOAL_DATA_DIR || WORKSPACE_ROOT,
+    })
+  }
+
   const middleware: Parameters<NonNullable<Plugin["configureServer"]>>[0]["middlewares"]["use"] extends (
     fn: infer F
   ) => unknown
@@ -19,9 +28,11 @@ function shoalCompanionPlugin(): Plugin {
   return {
     name: "shoal-companion-api",
     configureServer(server) {
+      ensureDataDir()
       server.middlewares.use(middleware)
     },
     configurePreviewServer(server) {
+      ensureDataDir()
       server.middlewares.use(middleware)
     },
   }

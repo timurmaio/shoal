@@ -21,6 +21,7 @@
   --color-paused: var(--shoal-paused);
   --color-move: var(--shoal-move);
   --color-coral: var(--shoal-logo-coral);
+  --color-coral-text: var(--shoal-coral-text);
   --color-teal: var(--shoal-logo-teal);
 
   --font-sans: var(--ui-font-sans);
@@ -59,9 +60,10 @@
   --shoal-selected: light-dark(#e3eff0, #17303a);
   --shoal-down: light-dark(#1a7382, #4ecdc4);
   --shoal-up: light-dark(#24825c, #4fd19b);
-  --shoal-paused: light-dark(#b0741f, #e8b35a);
+  --shoal-paused: light-dark(#8f5b10, #e8b35a);
   --shoal-move: light-dark(#4e5ec9, #8898f7);
   --shoal-logo-coral: light-dark(#e26449, #f0795d);
+  --shoal-coral-text: light-dark(#bf4930, #f4866b);
   --shoal-logo-teal: light-dark(#1a5d69, #4ecdc4);
   --shoal-logo-detail: light-dark(#f7f6f2, #f5f7f8);
   --shoal-logo-pupil: light-dark(#1a5d69, #10242e);
@@ -153,6 +155,11 @@
   ::selection {
     background: color-mix(in oklab, var(--shoal-logo-coral) 22%, transparent);
     color: var(--ui-foreground);
+  }
+
+  :where(a, button, input, [tabindex]):focus-visible {
+    outline: 2px solid var(--ui-ring);
+    outline-offset: 2px;
   }
 }
 

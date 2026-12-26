@@ -178,7 +178,7 @@ describe("fetchCompanionState and companion payload helpers", () => {
         resumeAfterMove: true,
       })
     ).rejects.toThrow("Request failed (HTTP 502)")
-    expect(capturedContentType).toBe("application/json")
+    expect(capturedContentType as string | null).toBe("application/json")
 
     await expect(fetchWatchStatus()).rejects.toThrow("Request failed (HTTP 502)")
   })

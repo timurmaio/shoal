@@ -399,7 +399,7 @@ describe("ShoalAutomationEngine", () => {
       moveTorrent: async () => ({ ok: false }),
       fetchFn: (async () => {
         throw new Error("ECONNREFUSED")
-      }) as typeof fetch,
+      }) as unknown as typeof fetch,
       now: () => 1_700_000_000_000,
     })
 
@@ -431,7 +431,7 @@ describe("ShoalAutomationEngine", () => {
       movedHashes: {},
     }
 
-    const fetchFn: typeof fetch = (async () =>
+    const fetchFn = (async () =>
       new Response(
         JSON.stringify({
           torrents: [
@@ -445,7 +445,7 @@ describe("ShoalAutomationEngine", () => {
           ],
         }),
         { status: 200, headers: { "Content-Type": "application/json" } }
-      )) as typeof fetch
+      )) as unknown as typeof fetch
 
     const engine = new ShoalAutomationEngine({
       getRqbitUrl: () => "http://127.0.0.1:3030",

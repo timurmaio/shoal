@@ -298,11 +298,11 @@ describe("ShoalAutomationEngine drive mount safety", () => {
       },
     }
 
-    const fetchFn: typeof fetch = (async () =>
+    const fetchFn = (async () =>
       new Response(JSON.stringify({ torrents: [torrent] }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
-      })) as typeof fetch
+      })) as unknown as typeof fetch
 
     const engine = new ShoalAutomationEngine({
       getRqbitUrl: () => "http://127.0.0.1:3030",

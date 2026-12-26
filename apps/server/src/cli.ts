@@ -312,7 +312,7 @@ export async function runCli(argv: string[] = process.argv.slice(2), hooks?: Cli
         return 0
       }
 
-      console.error("server/index.ts does not export startShoalServer yet.")
+      console.error("apps/server/src/index.ts does not export startShoalServer yet.")
       return 1
     }
   }

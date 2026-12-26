@@ -6,7 +6,7 @@ export default defineConfig({
   base: "./",
   plugins: [tailwindcss(), solid()],
   server: {
-    port: 3032,
+    port: 3033,
   },
   preview: {
     port: 4174,

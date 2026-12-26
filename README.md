@@ -22,7 +22,7 @@ bun install
 bun start
 ```
 
-This builds the frontend and runs `bun run server/cli.ts start` on `http://localhost:3031` (binding `0.0.0.0:3031` by default). Check your environment, detected `rqbit` binary, network interfaces, and `launchd` service status anytime with:
+This builds the frontend (`apps/web/dist`) and runs `bun run apps/server/src/cli.ts start` on `http://localhost:3031` (binding `0.0.0.0:3031` by default). Check your environment, detected `rqbit` binary, network interfaces, and `launchd` service status anytime with:
 
 ```bash
 bun run doctor
@@ -49,7 +49,7 @@ You can also pass flags via the CLI (`bun run shoal -- --help`):
    # or pass options:
    bun run shoal -- service install --download-dir ~/Downloads --bind-device en0
    ```
-   Manage the service with `bun run service:status` and `bun run service:uninstall`.
+   Manage the service with `bun run service:status` and `bun run service:uninstall`. If upgrading from a pre-monorepo checkout where `launchd` pointed at `server/cli.ts`, re-run `bun run service:install` once to update the plist.
 4. **Zero-password local access**: Shoal requires no HTTP Basic Auth for local Mac mini / LAN servers. If you ever enable Basic Auth on an external `rqbit` instance, fill in the username and password under **Settings → Connection → Use a different rqbit server**.
 
 ## Monorepo Structure
@@ -68,7 +68,7 @@ tests/       # Unit & integration tests across the workspace
 
 ```bash
 bun run dev           # Vite dev server for @shoal/web on http://localhost:3031 with API proxy
-bun run dev:landing   # Vite dev server for @shoal/landing on http://localhost:3032
+bun run dev:landing   # Vite dev server for @shoal/landing on http://localhost:3033
 bun test              # Run unit & integration tests
 bun run typecheck     # TypeScript check across all workspaces
 bun run build         # Production build for @shoal/web
